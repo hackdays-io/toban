@@ -429,7 +429,7 @@ describe("HatsFractionTokenModule", () => {
 
     // #641: a co-wearer of the same role holds none of the wearer's share, so
     // the 3-arg balanceOf must not fall back to DEFAULT_TOKEN_SUPPLY for them.
-    it("[HFT-9] co-wearer's balanceOf of another wearer's share is their actual balance", async () => {
+    it("[HFT-10] co-wearer's balanceOf of another wearer's share is their actual balance", async () => {
       // hat2 is worn by address2 and address3; nothing minted for it yet.
       expect(
         await HatsFractionTokenModule.read.balanceOf([

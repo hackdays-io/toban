@@ -708,8 +708,8 @@ theorem hft7_views (w : World) (ops : List Op) (hat : Hat) (wearer : Addr) :
   · simp [totalSupply, hw]
   · simp [balanceOf, hw, hwr]
 
--- HFT-9: balanceOf(account, wearer, hat) of an account other than the wearer is that account's actual balance of the share, so it is 0 unless the account is in the share's recipient list; DEFAULT_TOKEN_SUPPLY stands in only for the wearer's own balance.
-theorem hft9_others_get_actual_balance (w : World) (ops : List Op) (hat : Hat)
+-- HFT-10: balanceOf(account, wearer, hat) of an account other than the wearer is that account's actual balance of the share, so it is 0 unless the account is in the share's recipient list; DEFAULT_TOKEN_SUPPLY stands in only for the wearer's own balance.
+theorem hft10_others_get_actual_balance (w : World) (ops : List Op) (hat : Hat)
     (account wearer : Addr) (hne : account ≠ wearer) :
     let s := execU w State.init ops
     balanceOf w s account wearer hat = s.bal (hat, wearer) account ∧

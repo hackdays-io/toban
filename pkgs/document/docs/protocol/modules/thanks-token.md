@@ -65,7 +65,7 @@ $$
 a_r = \frac{\lfloor t_r / 600 \rfloor \cdot b_{o,r}}{S_r}
 $$
 
-$t_r$ はそのロールの着用秒数、$b_{o,r}$ は $o$ が持つそのロールのシェア(`balanceOf(o, wearer, hatId)`)、$S_r$ はシェアの供給量(`totalSupply(wearer, hatId)`)である。$o$ が着用者本人で、まだシェアの発行を受けていなければ、$S_r$ は既定の供給量になり、そのロールを着用していれば $b_{o,r}$ も既定の供給量になる。他の着用者のシェアについては、$b_{o,r}$ は $o$ が実際に受け取った量である([HatsFractionTokenModule](./hats-fraction-token-module.md) の HFT-9)。着用時間は 10 分単位に切り捨てる。$b_{o,r}$ か $S_r$ が 0 のロールは数えない。$/$ はすべて切り捨ての整数除算である。
+$t_r$ はそのロールの着用秒数、$b_{o,r}$ は $o$ が持つそのロールのシェア(`balanceOf(o, wearer, hatId)`)、$S_r$ はシェアの供給量(`totalSupply(wearer, hatId)`)である。$o$ が着用者本人で、まだシェアの発行を受けていなければ、$S_r$ は既定の供給量になり、そのロールを着用していれば $b_{o,r}$ も既定の供給量になる。他の着用者のシェアについては、$b_{o,r}$ は $o$ が実際に受け取った量である([HatsFractionTokenModule](./hats-fraction-token-module.md) の HFT-10)。着用時間は 10 分単位に切り捨てる。$b_{o,r}$ か $S_r$ が 0 のロールは数えない。$/$ はすべて切り捨ての整数除算である。
 
 $o$ の係数を $c$(未設定なら $10^{18}$)、$o$ のサンクスの残高を $B_o$、mint した量を $M_o$ とすると、上限 $C_o$ と mint できる量は次のとおり。
 

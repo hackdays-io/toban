@@ -121,9 +121,15 @@ contract HatsFractionTokenModule is
             revert TokenAlreadyMinted();
         }
 
-        _mint(_wearer, _tokenId, _initialAmount, "");
+        // List the wearer before `_mint`: its receiver hook may call back into
+        // this module, and by then the wearer must already be first. The
+        // balance can be 0 again (burnt, or a default supply of 0), so the
+        // wearer may already be listed; keep every account listed once.
+        if (!_containsRecipient(_tokenId, _wearer)) {
+            tokenRecipients[_tokenId].push(_wearer);
+        }
 
-        tokenRecipients[_tokenId].push(_wearer);
+        _mint(_wearer, _tokenId, _initialAmount, "");
 
         emit InitialMint(_hatId, _wearer, _tokenId, _initialAmount);
     }
@@ -242,11 +248,11 @@ contract HatsFractionTokenModule is
      *
      * Requirements:
      * - Standard ERC1155 transfer requirements
-     * - Cannot transfer all tokens owned by the sender (must retain at least 1)
+     * - The original wearer must keep a positive balance (checked in `_update`)
      *
      * Effects:
      * - Transfers the specified amount of tokens
-     * - Maintains hat association by preventing complete token transfers
+     * - Lists `_to` as a recipient if the amount is positive
      */
     function safeTransferFrom(
         address _from,
@@ -255,20 +261,9 @@ contract HatsFractionTokenModule is
         uint256 _amount,
         bytes memory _data
     ) public override {
-        // Only the original wearer must retain at least one token to keep the
-        // hat association; intermediate holders (e.g. escrow modules) are
-        // allowed to transfer their full balance.
-        if (
-            _isOriginalWearer(_id, _from) && balanceOf(_from, _id) == _amount
-        ) {
-            revert CannotTransferAllTokens();
-        }
-
         super.safeTransferFrom(_from, _to, _id, _amount, _data);
 
-        if (!_containsRecipient(_id, _to)) {
-            tokenRecipients[_id].push(_to);
-        }
+        _addRecipient(_id, _to, _amount);
     }
 
     /**
@@ -282,10 +277,12 @@ contract HatsFractionTokenModule is
      *
      * Requirements:
      * - Standard ERC1155 batch transfer requirements
+     * - The original wearer must keep a positive balance of every ID it sends,
+     *   even when an ID is repeated (checked in `_update`)
      *
      * Effects:
      * - Transfers the specified amounts of tokens for each ID
-     * - Maintains hat association by preventing complete token transfers
+     * - Lists `_to` as a recipient of each ID sent with a positive amount
      */
     function safeBatchTransferFrom(
         address _from,
@@ -294,22 +291,10 @@ contract HatsFractionTokenModule is
         uint256[] memory _amounts,
         bytes memory _data
     ) public override {
-        // Apply the same wearer-only retention rule per token id.
-        for (uint256 i = 0; i < _ids.length; i++) {
-            if (
-                _isOriginalWearer(_ids[i], _from) &&
-                balanceOf(_from, _ids[i]) == _amounts[i]
-            ) {
-                revert CannotTransferAllTokens();
-            }
-        }
-
         super.safeBatchTransferFrom(_from, _to, _ids, _amounts, _data);
 
         for (uint256 i = 0; i < _ids.length; i++) {
-            if (!_containsRecipient(_ids[i], _to)) {
-                tokenRecipients[_ids[i]].push(_to);
-            }
+            _addRecipient(_ids[i], _to, _amounts[i]);
         }
     }
 
@@ -504,8 +489,10 @@ contract HatsFractionTokenModule is
     /**
      * @notice Whether `_account` is the original wearer that minted `_tokenId`
      * @dev The wearer is recorded as the first entry of `tokenRecipients` by
-     *      `mintInitialSupply`. Returning false for unminted tokens is fine —
-     *      they have no balance and the transfer guard cannot fire on them.
+     *      `mintInitialSupply`. A transfer lists its receiver only when the
+     *      amount is positive, which needs a minted balance, so nobody can be
+     *      listed before the wearer. Returning false for unminted tokens is
+     *      fine — they have no balance and the transfer guard cannot fire on them.
      */
     function _isOriginalWearer(
         uint256 _tokenId,
@@ -516,6 +503,29 @@ contract HatsFractionTokenModule is
         return recipients[0] == _account;
     }
 
+    /**
+     * @notice Lists `_to` as a recipient of `_tokenId` after a transfer of `_amount`
+     * @dev A zero-amount transfer (allowed by ERC1155, even from an account with
+     *      no balance) lists no one, so the list stays empty until the initial
+     *      mint and the wearer stays first.
+     */
+    function _addRecipient(
+        uint256 _tokenId,
+        address _to,
+        uint256 _amount
+    ) private {
+        if (_amount > 0 && !_containsRecipient(_tokenId, _to)) {
+            tokenRecipients[_tokenId].push(_to);
+        }
+    }
+
+    /**
+     * @dev On a transfer (not a mint or burn), the original wearer must keep a
+     *      positive balance of every ID it sends, so that it cannot give away
+     *      its whole share. Checking the balance after the move also covers a
+     *      batch that repeats an ID. Intermediate holders (e.g. escrow modules)
+     *      may transfer their full balance.
+     */
     function _update(
         address from,
         address to,
@@ -523,5 +533,16 @@ contract HatsFractionTokenModule is
         uint256[] memory values
     ) internal override(ERC1155Supply, ERC1155) {
         super._update(from, to, ids, values);
+
+        if (from != address(0) && to != address(0)) {
+            for (uint256 i = 0; i < ids.length; i++) {
+                if (
+                    _isOriginalWearer(ids[i], from) &&
+                    balanceOf(from, ids[i]) == 0
+                ) {
+                    revert CannotTransferAllTokens();
+                }
+            }
+        }
     }
 }

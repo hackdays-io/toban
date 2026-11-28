@@ -46,6 +46,7 @@ macro_rules
       | exact hadd _ _
       | exact relE_mintTo hadd ..
       | exact relE_transferCore hadd ..
+      | exact relE_transfer hadd ..
       | exact relE_foldlM (relE_moveOne hadd _ _) _ _
       | exact relE_foldlM (fun _ _ => relE_mintInitialSupply hadd ..) _ _
       | (refine relE_bind ?_ fun _ => ?_) <;> relE_tac
@@ -71,6 +72,12 @@ theorem relE_transferCore (s : State) (sender src dst : Addr) (ids : List Share)
     RelE (transferCore add₁ s sender src dst ids amounts)
       (transferCore add₂ s sender src dst ids amounts) := by
   unfold transferCore; relE_tac
+
+theorem relE_transfer (s : State) (sender src dst : Addr) (ids : List Share)
+    (amounts : List Nat) :
+    RelE (transfer add₁ s sender src dst ids amounts)
+      (transfer add₂ s sender src dst ids amounts) := by
+  unfold transfer; relE_tac
 
 theorem relE_mintInitialSupply (w : World) (s : State) (sender : Addr) (hat : Hat)
     (wearer : Addr) (amount : Nat) :

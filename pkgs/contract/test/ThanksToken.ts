@@ -89,6 +89,7 @@ describe("ThanksToken", () => {
 
   let topHatId: bigint;
   let hatId: bigint;
+  let roleAdminHatId: bigint;
 
   let address1Validated: Address;
   let address2Validated: Address;
@@ -310,6 +311,7 @@ describe("ThanksToken", () => {
       throw new Error("Hatter hat ID not found in transaction logs");
     }
 
+    roleAdminHatId = hatterHatId;
     await Hats.write.mintHat([hatterHatId, HatsTimeFrameModule.address]);
 
     txHash2 = await Hats.write.createHat([
@@ -802,6 +804,68 @@ describe("ThanksToken", () => {
         address2Validated.toLowerCase(),
         address3Validated.toLowerCase(),
       ]);
+    });
+  });
+
+  // #641: listing other wearers of the same role in relatedRoles must not
+  // raise the cap — the owner holds none of their shares.
+  describe("co-wearers of the same role", () => {
+    let sharedHatId: bigint;
+    let wearers: WalletClient[];
+    let wearerAddrs: Address[];
+    let unmintedWearer: Address;
+
+    before(async () => {
+      const clients = await viem.getWalletClients();
+      wearers = clients.slice(4, 7);
+      wearerAddrs = wearers.map(validateAddress);
+      unmintedWearer = validateAddress(clients[7]);
+
+      sharedHatId = await createHat(
+        Hats,
+        publicClient,
+        roleAdminHatId,
+        "Shared Role Hat",
+      );
+
+      const start = BigInt((await time.latest()) - 3600 * 10);
+      for (const wearer of [...wearerAddrs, unmintedWearer]) {
+        await HatsTimeFrameModule.write.mintHat([sharedHatId, wearer, start]);
+      }
+      for (const wearer of wearerAddrs) {
+        await HatsFractionTokenModule.write.mintInitialSupply(
+          [sharedHatId, wearer, 0n],
+          { account: deployer.account },
+        );
+      }
+    });
+
+    it("should not raise the cap when other wearers' roles are listed", async () => {
+      const owner = wearerAddrs[0];
+      const ownRole = [{ hatId: sharedHatId, wearer: owner }];
+      const allRoles = [...wearerAddrs, unmintedWearer].map((wearer) => ({
+        hatId: sharedHatId,
+        wearer,
+      }));
+
+      const ownCap = await DeployedThanksToken.read.mintableAmount([
+        owner,
+        ownRole,
+      ]);
+      expect(ownCap).to.equal(60n * 10n ** 18n);
+
+      const listedCap = await DeployedThanksToken.read.mintableAmount([
+        owner,
+        allRoles,
+      ]);
+      expect(listedCap).to.equal(ownCap);
+
+      await expect(
+        DeployedThanksToken.write.mint(
+          [address2Validated, ownCap + 1n, allRoles, "0x"],
+          { account: wearers[0].account },
+        ),
+      ).to.be.rejectedWith("Amount exceeds mintable amount");
     });
   });
 });

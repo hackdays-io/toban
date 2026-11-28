@@ -36,7 +36,6 @@ def jRevert (name : String) (args : List String := []) : String :=
 
 def jErr : Err → String
   | .overflow => jObj [("panic", jStr "0x11")]
-  | .indexOutOfBounds => jObj [("panic", jStr "0x32")]
   | .invalidHatIdForDomain => jRevert "InvalidHatIdForDomain"
   | .callerNotHatAdminOrWearer => jRevert "CallerNotHatAdminOrWearer"
   | .wearerDoesNotHaveHat => jRevert "WearerDoesNotHaveHat"
@@ -170,9 +169,9 @@ def edgeCases : List (String × World × List Op) := [
      safeBatchTransferFrom 3 3 2 [(H1, 3), (H2, 3)] [10, 20]]),
   ("revert: batch transfer of the wearer's whole balance", world,
     [mintInitialSupply 3 H1 3 0, safeBatchTransferFrom 3 3 2 [(H1, 3)] [10000]]),
-  ("batch transfer with a repeated id empties the wearer's balance", world,
+  ("revert: batch transfer with a repeated id cannot empty the wearer's balance", world,
     [mintInitialSupply 3 H1 3 0, safeBatchTransferFrom 3 3 2 [(H1, 3), (H1, 3)] [9999, 1]]),
-  ("revert: batch with fewer amounts than ids (wearer: index out of bounds)", world,
+  ("revert: batch with fewer amounts than ids (the wearer)", world,
     [mintInitialSupply 3 H1 3 0, mintInitialSupply 3 H2 3 0,
      safeBatchTransferFrom 3 3 2 [(H1, 3), (H2, 3)] [10]]),
   ("revert: batch with fewer amounts than ids (not the first recipient)", world,
@@ -188,16 +187,26 @@ def edgeCases : List (String × World × List Op) := [
     [batchMintInitialSupply 1 [H1, H1] [2, 4] [0, 0]]),
   ("revert: batch initial mint of the same share twice", world,
     [batchMintInitialSupply 1 [H1, H1] [2, 2] [0, 0]]),
-  -- Recipient-list behaviour that the shape assumption in SplitsCreator does not cover
-  ("zero-amount transfer by anyone adds a recipient before the initial mint", world,
+  -- The recipient-list shape SplitsCreator relies on (#639)
+  ("zero-amount transfer by anyone before the initial mint lists no one", world,
     [safeTransferFrom 4 4 1 (H1, 2) 0, mintInitialSupply 2 H1 2 0]),
-  ("then the wearer is not first and can transfer everything", world,
+  ("revert: then the wearer is first and cannot transfer everything", world,
     [safeTransferFrom 4 4 1 (H1, 2) 0, mintInitialSupply 2 H1 2 0,
      safeTransferFrom 2 2 3 (H1, 2) 10000]),
-  ("zero-amount transfer to the wearer before the initial mint turns the views to 0", world,
+  ("zero-amount transfer to the wearer before the initial mint keeps the default views", world,
     [safeTransferFrom 1 1 2 (H1, 2) 0]),
-  ("burn to zero, then initial mint again: the wearer is listed twice", world,
+  ("zero-amount transfers after the initial mint list no one; a positive one in the batch does", world,
+    [mintInitialSupply 2 H1 2 0, safeTransferFrom 2 2 4 (H1, 2) 0,
+     safeBatchTransferFrom 2 2 3 [(H1, 2), (H1, 2)] [0, 0],
+     safeBatchTransferFrom 2 2 3 [(H1, 2), (H1, 2)] [0, 5]]),
+  ("burn to zero, then initial mint again: the wearer is listed once", world,
     [mintInitialSupply 2 H1 2 0, burn 1 H1 2 2 10000, mintInitialSupply 2 H1 2 0]),
+  ("revert: a wearer burnt to zero cannot send even 0", world,
+    [mintInitialSupply 2 H1 2 0, burn 1 H1 2 2 10000, safeTransferFrom 2 2 3 (H1, 2) 0]),
+  ("the wearer may send its whole balance to itself", world,
+    [mintInitialSupply 2 H1 2 0, safeTransferFrom 2 2 2 (H1, 2) 10000]),
+  ("revert: the whole balance without approval fails on the approval first", world,
+    [mintInitialSupply 2 H1 2 0, safeTransferFrom 3 2 3 (H1, 2) 10000]),
   ("default supply 0: initial mint mints nothing and can be repeated", world 0,
     [mintInitialSupply 2 H1 2 0, mintInitialSupply 2 H1 2 0, mint 1 H1 2 5]),
   ("default supply 1,000,000", world 1000000, [mintInitialSupply 2 H1 2 0]),

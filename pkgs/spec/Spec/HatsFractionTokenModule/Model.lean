@@ -59,8 +59,6 @@ def topHatDomain (h : Hat) : Nat := h / 2 ^ 224
 inductive Err where
   /-- Panic 0x11: arithmetic overflow (only in the uint256 model) -/
   | overflow
-  /-- Panic 0x32: array index out of bounds -/
-  | indexOutOfBounds
   | invalidHatIdForDomain
   | callerNotHatAdminOrWearer
   | wearerDoesNotHaveHat
@@ -123,6 +121,10 @@ def State.push (s : State) (sh : Share) (a : Addr) : State :=
 /-- `if (!_containsRecipient(sh, a)) tokenRecipients[sh].push(a)` -/
 def State.pushNew (s : State) (sh : Share) (a : Addr) : State :=
   if a ∈ s.recipients sh then s else s.push sh a
+
+/-- `_addRecipient(id, dst, v)` for each `(id, v)`: a zero amount lists no one. -/
+def State.pushSent (s : State) (dst : Addr) (sent : List (Share × Nat)) : State :=
+  sent.foldl (fun s (id, v) => if v = 0 then s else s.pushNew id dst) s
 
 /-- `_isOriginalWearer`: `a` is the first entry of `tokenRecipients[sh]`. -/
 def State.isFirst (s : State) (sh : Share) (a : Addr) : Bool := (s.recipients sh).head? == some a
@@ -191,21 +193,21 @@ def mintInitialSupply (s : State) (sender : Addr) (hat : Hat) (wearer : Addr) (a
   let sh : Share := (hat, wearer)
   let v := if amount = 0 then w.default else amount
   if s.bal sh wearer > 0 then throw .tokenAlreadyMinted
-  let s ← mintTo add s wearer sh v
-  pure (s.push sh wearer)
+  mintTo add (s.pushNew sh wearer) wearer sh v
 
-/-- The module's guard in `safeBatchTransferFrom`: reads `_amounts[i]` only for
-ids whose first recipient is `src` (`&&` short-circuits), hence Panic 0x32 when
-`_amounts` is shorter. -/
-def batchGuard (s : State) (src : Addr) (amounts : List Nat) : List (Share × Nat) → M Unit
-  | [] => pure ()
-  | (sh, i) :: rest =>
-    if s.isFirst sh src then
-      match amounts[i]? with
-      | none => throw .indexOutOfBounds
-      | some v => if s.bal sh src = v then throw .cannotTransferAllTokens
-                  else batchGuard s src amounts rest
-    else batchGuard s src amounts rest
+/-- The module's check in `_update` on a transfer, after the balances moved:
+the first recipient of an id it sends must still hold some of it. -/
+def keepGuard (s : State) (src : Addr) (ids : List Share) : M Unit :=
+  if ids.any (fun id => s.isFirst id src && s.bal id src == 0) then throw .cannotTransferAllTokens
+  else pure ()
+
+/-- `safeTransferFrom` / `safeBatchTransferFrom`: ERC1155's transfer (with the
+module's `_update` check), then `_addRecipient(id, to, amount)` for each id. -/
+def transfer (s : State) (sender src dst : Addr) (ids : List Share) (amounts : List Nat) :
+    M State := do
+  let s ← transferCore add s sender src dst ids amounts
+  keepGuard s src ids
+  pure (s.pushSent dst (ids.zip amounts))
 
 def zip3 {α β γ : Type} : List α → List β → List γ → List (α × β × γ)
   | a :: as, b :: bs, c :: cs => (a, b, c) :: zip3 as bs cs
@@ -227,14 +229,8 @@ def step (s : State) : Op → M State
   | .burn sender hat wearer target amount => do
     checkValidAction w sender hat wearer
     burnFrom s target (hat, wearer) amount
-  | .safeTransferFrom sender src dst id amount => do
-    if s.isFirst id src ∧ s.bal id src = amount then throw .cannotTransferAllTokens
-    let s ← transferCore add s sender src dst [id] [amount]
-    pure (s.pushNew id dst)
-  | .safeBatchTransferFrom sender src dst ids amounts => do
-    batchGuard s src amounts ids.zipIdx
-    let s ← transferCore add s sender src dst ids amounts
-    pure (ids.foldl (fun s id => s.pushNew id dst) s)
+  | .safeTransferFrom sender src dst id amount => transfer add s sender src dst [id] [amount]
+  | .safeBatchTransferFrom sender src dst ids amounts => transfer add s sender src dst ids amounts
   | .setApprovalForAll sender operator approved => do
     if operator = 0 then throw (.invalidOperator 0)
     pure { s with approved := upd s.approved sender (upd (s.approved sender) operator approved) }

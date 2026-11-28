@@ -41,7 +41,7 @@ type Share = { hat: string; wearer: Acct };
 type Arg = { addr: Acct } | { uint: string } | { id: Share };
 type Expected =
   | "ok"
-  | { panic: "0x11" | "0x32" }
+  | { panic: "0x11" }
   | { error: string; args: Arg[] };
 type Op =
   | { fn: "mintInitialSupply" | "mint"; sender: Acct; hat: string; wearer: Acct; amount: string }
@@ -84,7 +84,7 @@ const big = (s: string) => BigInt(s);
 /** The top hat the module is set up for: domain 1, as in the vectors. */
 const TOP_HAT = 1n << 224n;
 
-describe("[HFT-1][HFT-2][HFT-3][HFT-4][HFT-5][HFT-6][HFT-7][HFT-8] HatsFractionTokenModule matches the Lean model (differential)", () => {
+describe("[HFT-1][HFT-2][HFT-3][HFT-4][HFT-5][HFT-6][HFT-7][HFT-8][HFT-9] HatsFractionTokenModule matches the Lean model (differential)", () => {
   let implementation: Address;
   let wallets: Awaited<ReturnType<typeof viem.getWalletClients>>;
 
@@ -122,7 +122,7 @@ describe("[HFT-1][HFT-2][HFT-3][HFT-4][HFT-5][HFT-6][HFT-7][HFT-8] HatsFractionT
         ),
       ),
     );
-    for (const o of ["ok", "0x11", "0x32", "CannotTransferAllTokens"]) {
+    for (const o of ["ok", "0x11", "CannotTransferAllTokens"]) {
       expect(outcomes.has(o), o).to.equal(true);
     }
   });

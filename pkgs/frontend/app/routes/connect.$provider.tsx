@@ -14,7 +14,7 @@ import { currentChain } from "hooks/useViem";
 import { useActiveWallet } from "hooks/useWallet";
 import { type FC, useEffect, useMemo, useState } from "react";
 import { SiDiscord } from "react-icons/si";
-import { useNavigate, useSearchParams } from "react-router";
+import { useNavigate, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { type Address, type Hex, bytesToHex } from "viem";
 import { PageContainer } from "~/components/layout/PageContainer";
@@ -25,69 +25,20 @@ import { Icon } from "~/components/ui/icon";
 import { Textarea } from "~/components/ui/textarea";
 import { Typography } from "~/components/ui/typography";
 import { withBigIntJSON } from "~/lib/bigint-json";
+import {
+  type ConnectProvider,
+  claimsForProvider,
+  connectErrorMessages,
+  extractVerifierToken,
+  getConnectProvider,
+} from "~/lib/connect-providers";
 
-type VerifierClaims = {
-  provider: "discord";
-  accountId: string;
-  exp: number;
-  iss: string;
-};
-
-function decodeVerifierClaims(token: string): VerifierClaims | null {
-  const parts = token.split(".");
-  if (parts.length !== 3) return null;
-  try {
-    const padded = parts[1].replace(/-/g, "+").replace(/_/g, "/");
-    const padding = "=".repeat((4 - (padded.length % 4)) % 4);
-    const json = atob(padded + padding);
-    return JSON.parse(json) as VerifierClaims;
-  } catch {
-    return null;
-  }
-}
-
-// Accepts what the user pastes when they arrive without a token in the URL
-// (e.g. from an in-app "Discord を連携" link that can't carry the credential):
-// either the full /toban-setup DM link (…/connect/discord#token=<jwt> or
-// ?token=<jwt>) or a bare verifier_token JWT. Returns the extracted token, or
-// null when nothing usable is found.
-function extractVerifierToken(input: string): string | null {
-  const trimmed = input.trim();
-  if (!trimmed) return null;
-  const inUrl = trimmed.match(/[#&?]token=([^&\s]+)/);
-  if (inUrl) {
-    try {
-      return decodeURIComponent(inUrl[1]);
-    } catch {
-      return inUrl[1];
-    }
-  }
-  // Bare JWT: three base64url segments separated by dots.
-  if (/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(trimmed)) {
-    return trimmed;
-  }
-  return null;
-}
-
-// Maps the stable ConnectErrorCode set returned by `@toban/identity`'s
-// /api/connect handler. Anything not listed falls back to a generic
-// message; the codes themselves are the long-term API contract.
-const ERROR_MESSAGES: Record<string, string> = {
-  invalid_body: "リクエスト形式が不正です。",
-  unknown_provider: "未対応のプロバイダーです。",
-  provider_mismatch: "プロバイダー指定が一致しません。",
-  binding_expired: "署名の有効期限が切れています。再度お試しください。",
-  verifier_token_hash_mismatch:
-    "署名と verifier_token が一致しません。再度お試しください。",
-  verifier_token_invalid:
-    "verifier_token が無効です。Discord で `/toban-setup` をやり直してください。",
-  verifier_token_expired:
-    "verifier_token の有効期限 (15分) が切れています。Discord で `/toban-setup` をやり直してください。",
-  account_id_mismatch:
-    "署名に含まれる Discord アカウントが verifier_token と一致しません。",
-  wallet_mismatch:
-    "署名したウォレットが指定アドレスと一致しません。同じウォレットでお試しください。",
-  nonce_reused: "同じ署名が既に使用されています。再度お試しください。",
+// Brand marks for providers that have one. Others render without an icon.
+const PROVIDER_ICONS: Record<
+  string,
+  { Icon: FC<{ size?: number; className?: string }>; className: string }
+> = {
+  discord: { Icon: SiDiscord, className: "text-[#5865F2]" },
 };
 
 // `meta` runs server-side too — the no-referrer policy is rendered into
@@ -123,7 +74,34 @@ function useVerifierTokenFromHash(): string | null {
   return token;
 }
 
-const ConnectDiscord: FC = () => {
+const ConnectProviderPage: FC = () => {
+  const { provider: providerId } = useParams();
+  const provider = getConnectProvider(providerId);
+  if (!provider) {
+    return (
+      <PageContainer className="flex flex-col gap-6 pt-8 pb-12 md:pt-12">
+        <Heading variant="h2" level={1}>
+          外部サービス連携
+        </Heading>
+        <Card>
+          <CardContent>
+            <Typography variant="body" tone="danger">
+              未対応の連携先です。リンクをもう一度確認してください。
+            </Typography>
+          </CardContent>
+        </Card>
+      </PageContainer>
+    );
+  }
+  return <ConnectFlow key={provider.id} provider={provider} />;
+};
+
+const ConnectFlow: FC<{ provider: ConnectProvider }> = ({ provider }) => {
+  const errorMessages = useMemo(
+    () => connectErrorMessages(provider),
+    [provider],
+  );
+  const providerIcon = PROVIDER_ICONS[provider.id];
   const [params] = useSearchParams();
   // Token now rides in the URL fragment to avoid browser-history /
   // Referer / server-log leakage. `?token=` is still parsed as a
@@ -143,8 +121,8 @@ const ConnectDiscord: FC = () => {
   const [pasteError, setPasteError] = useState(false);
 
   const claims = useMemo(
-    () => (token ? decodeVerifierClaims(token) : null),
-    [token],
+    () => claimsForProvider(token, provider.id),
+    [token, provider.id],
   );
   const tokenExpired = useMemo(() => {
     if (!claims) return false;
@@ -170,7 +148,7 @@ const ConnectDiscord: FC = () => {
   const existingBindingQuery = useQuery({
     queryKey: [
       "identity-lookup",
-      "discord",
+      provider.id,
       claims?.accountId,
       identityWorkerUrl,
       // include token so changing it re-runs the query — the lookup
@@ -180,13 +158,13 @@ const ConnectDiscord: FC = () => {
     enabled: !!claims?.accountId && !!identityWorkerUrl && !!token,
     queryFn: async (): Promise<{ wallet: Address } | null> => {
       if (!claims?.accountId || !identityWorkerUrl || !token) return null;
-      const url = `${identityWorkerUrl.replace(/\/$/, "")}/api/lookup?provider=discord&account_id=${encodeURIComponent(
+      const url = `${identityWorkerUrl.replace(/\/$/, "")}/api/lookup?provider=${encodeURIComponent(provider.id)}&account_id=${encodeURIComponent(
         claims.accountId,
       )}`;
       // The identity worker requires either the server-only shared
       // secret or a verifier_token bearer whose accountId matches the
       // lookup. From the browser we use the latter: the same JWT the
-      // user opened the page with proves they own this snowflake, so
+      // user opened the page with proves they own this account, so
       // looking up its bound wallet is a no-op disclosure.
       const res = await fetch(url, {
         headers: { authorization: `Bearer ${token}` },
@@ -222,7 +200,7 @@ const ConnectDiscord: FC = () => {
 
       const message = {
         wallet: walletAddress,
-        provider: "discord" as const,
+        provider: provider.id,
         accountId: claims.accountId,
         verifierTokenHash,
         expires,
@@ -255,7 +233,7 @@ const ConnectDiscord: FC = () => {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          provider: "discord",
+          provider: provider.id,
           verifier_token: token,
           identity_binding: {
             typedData: {
@@ -280,7 +258,7 @@ const ConnectDiscord: FC = () => {
         };
         setErrorCode(body.error ?? "unknown");
         toast.error(
-          ERROR_MESSAGES[body.error ?? ""] ??
+          errorMessages[body.error ?? ""] ??
             `連携に失敗しました (${res.status})`,
         );
         return;
@@ -289,7 +267,7 @@ const ConnectDiscord: FC = () => {
       setDone(true);
       setRebindIntent(false);
       await existingBindingQuery.refetch();
-      toast.success("Discord を連携しました");
+      toast.success(`${provider.label} を連携しました`);
     } catch (e) {
       console.error(e);
       const message = e instanceof Error ? e.message : "unknown error";
@@ -308,23 +286,22 @@ const ConnectDiscord: FC = () => {
             外部サービス連携
           </Typography>
           <Heading variant="h2" level={1}>
-            Discord を連携
+            {provider.label} を連携
           </Heading>
         </header>
         <Card>
           <CardContent className="flex flex-col gap-4">
             <Typography variant="bodySm" tone="secondary">
-              Discord で <code>/toban-setup</code> を実行すると、連携用リンクが
-              DM
-              で届きます。そのリンクを開くと、この画面に自動で読み込まれます。
+              {provider.howToGetLink}
+              そのリンクを開くと、この画面に自動で読み込まれます。
             </Typography>
             <Typography variant="bodySm" tone="secondary">
-              手動で進める場合は、DM に届いたリンク（または token
+              手動で進める場合は、届いたリンク（または token
               文字列）を下に貼り付けてください。
             </Typography>
             <Textarea
               rows={3}
-              placeholder="https://…/connect/discord#token=… または token 文字列"
+              placeholder={`https://…/connect/${provider.id}#token=… または token 文字列`}
               value={pasteValue}
               onChange={(e) => {
                 setPasteValue(e.target.value);
@@ -333,8 +310,8 @@ const ConnectDiscord: FC = () => {
             />
             {pasteError && (
               <Typography variant="caption" tone="danger">
-                token を読み取れませんでした。DM
-                のリンクをそのまま貼り付けてください。
+                token
+                を読み取れませんでした。届いたリンクをそのまま貼り付けてください。
               </Typography>
             )}
             <Button
@@ -363,12 +340,12 @@ const ConnectDiscord: FC = () => {
     return (
       <PageContainer className="flex flex-col gap-6 pt-8 pb-12 md:pt-12">
         <Heading variant="h2" level={1}>
-          Discord 連携
+          {provider.label} を連携
         </Heading>
         <Card>
           <CardContent>
             <Typography variant="body" tone="danger">
-              verifier_token の形式が不正です。Discord でやり直してください。
+              verifier_token の形式が不正です。{provider.retryHint}
             </Typography>
           </CardContent>
         </Card>
@@ -383,17 +360,19 @@ const ConnectDiscord: FC = () => {
           外部サービス連携
         </Typography>
         <Heading variant="h2" level={1}>
-          Discord を連携
+          {provider.label} を連携
         </Heading>
       </header>
 
       <Card>
         <CardContent className="flex flex-col gap-4">
           <div className="flex items-center gap-3">
-            <SiDiscord size={28} className="text-[#5865F2]" />
+            {providerIcon && (
+              <providerIcon.Icon size={28} className={providerIcon.className} />
+            )}
             <div className="flex flex-col">
               <Typography variant="bodySm" tone="secondary">
-                Discord アカウント ID
+                {provider.accountIdLabel}
               </Typography>
               <Typography variant="body" weight="bold">
                 {claims.accountId}
@@ -413,14 +392,13 @@ const ConnectDiscord: FC = () => {
           )}
 
           <Typography variant="bodySm" tone="secondary">
-            このウォレットを上記の Discord アカウントに紐づけます。Discord での
-            `/thx` 送信時に、この紐づけからウォレットが解決されます。
+            このウォレットを上記の {provider.label} アカウントに紐づけます。
+            {provider.bindingPurpose}
           </Typography>
 
           {tokenExpired && (
             <Typography variant="bodySm" tone="danger">
-              verifier_token の有効期限が切れています。Discord で `/toban-setup`
-              をやり直してください。
+              verifier_token の有効期限が切れています。{provider.retryHint}
             </Typography>
           )}
 
@@ -432,26 +410,7 @@ const ConnectDiscord: FC = () => {
                   連携が完了しました
                 </Typography>
               </div>
-              <Typography variant="bodySm" tone="secondary">
-                次に bot に mint 許可を設定してください。
-              </Typography>
-              <Button
-                full
-                disabled={!treeId}
-                onClick={() => {
-                  if (!treeId) return;
-                  navigate(`/${encodeURIComponent(treeId)}/discord-bot`);
-                }}
-              >
-                許可設定に進む
-                <Icon name="arrow-right" size={18} />
-              </Button>
-              {!treeId && (
-                <Typography variant="caption" tone="secondary">
-                  ワークスペース指定が無いため、トップから手動で開いてください
-                  (/&lt;treeId&gt;/discord-bot)。
-                </Typography>
-              )}
+              <NextStep provider={provider} treeId={treeId} />
             </div>
           ) : !ready || existingBindingQuery.isLoading ? (
             <Button full disabled>
@@ -471,26 +430,9 @@ const ConnectDiscord: FC = () => {
                 </Typography>
               </div>
               <Typography variant="bodySm" tone="secondary">
-                追加の操作は不要です。引き続き bot に mint
-                許可を設定してください。
+                追加の操作は不要です。
               </Typography>
-              <Button
-                full
-                disabled={!treeId}
-                onClick={() => {
-                  if (!treeId) return;
-                  navigate(`/${encodeURIComponent(treeId)}/discord-bot`);
-                }}
-              >
-                許可設定に進む
-                <Icon name="arrow-right" size={18} />
-              </Button>
-              {!treeId && (
-                <Typography variant="caption" tone="secondary">
-                  ワークスペース指定が無いため、トップから手動で開いてください
-                  (/&lt;treeId&gt;/discord-bot)。
-                </Typography>
-              )}
+              <NextStep provider={provider} treeId={treeId} />
               <Button
                 variant="ghost"
                 onClick={() => setRebindIntent(true)}
@@ -505,11 +447,11 @@ const ConnectDiscord: FC = () => {
                 別のウォレットに連携されています
               </Typography>
               <Typography variant="bodySm" tone="secondary">
-                この Discord アカウントは上記のウォレットに紐づいています。今
-                ログイン中の <code>{currentWallet}</code> に切替えると、Discord
-                での <code>/thx</code> 経路が新しいウォレットに移ります。元の
-                ウォレット上の <code>mintAllowance</code> は手動で revoke
-                してください。
+                この {provider.label}{" "}
+                アカウントは上記のウォレットに紐づいています。今ログイン中の{" "}
+                <code>{currentWallet}</code>{" "}
+                に切替えると、紐づけが新しいウォレットに移ります。
+                {provider.rebindNote}
               </Typography>
               <Button
                 variant="danger"
@@ -521,11 +463,13 @@ const ConnectDiscord: FC = () => {
               <Button
                 variant="ghost"
                 onClick={() => {
-                  if (!treeId) {
-                    navigate("/");
-                    return;
-                  }
-                  navigate(`/${encodeURIComponent(treeId)}/discord-bot`);
+                  navigate(
+                    treeId && provider.nextStep
+                      ? provider.nextStep.path(treeId)
+                      : treeId
+                        ? `/${encodeURIComponent(treeId)}`
+                        : "/",
+                  );
                 }}
               >
                 切替えずに戻る
@@ -545,7 +489,7 @@ const ConnectDiscord: FC = () => {
               >
                 署名して連携
               </Button>
-              {errorCode && !ERROR_MESSAGES[errorCode] && (
+              {errorCode && !errorMessages[errorCode] && (
                 <Typography variant="caption" tone="danger">
                   エラーコード: {errorCode}
                 </Typography>
@@ -558,4 +502,37 @@ const ConnectDiscord: FC = () => {
   );
 };
 
-export default ConnectDiscord;
+/** The provider's follow-up step (e.g. Discord bot mint allowance), if any. */
+const NextStep: FC<{ provider: ConnectProvider; treeId: string | null }> = ({
+  provider,
+  treeId,
+}) => {
+  const navigate = useNavigate();
+  const step = provider.nextStep;
+  if (!step) return null;
+  return (
+    <>
+      <Typography variant="bodySm" tone="secondary">
+        次に {step.description}
+      </Typography>
+      <Button
+        full
+        disabled={!treeId}
+        onClick={() => {
+          if (treeId) navigate(step.path(treeId));
+        }}
+      >
+        {step.buttonLabel}
+        <Icon name="arrow-right" size={18} />
+      </Button>
+      {!treeId && (
+        <Typography variant="caption" tone="secondary">
+          ワークスペース指定が無いため、トップから手動で開いてください (
+          {decodeURIComponent(step.path("<treeId>"))})。
+        </Typography>
+      )}
+    </>
+  );
+};
+
+export default ConnectProviderPage;

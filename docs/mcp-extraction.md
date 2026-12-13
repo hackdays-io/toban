@@ -195,7 +195,7 @@ ERC-1271 を RPC 経由で通す形にすれば Privy の embedded wallet でも
 
 型は `@toban/mcp/eip712` サブパスから **viem を import しない boundary contract モジュール**
 として公開し、フロントがそれを import する。`@toban/identity/eip712` と全く同じ構図
-（`pkgs/frontend/app/routes/connect.discord.tsx` が実例、`vite.config.ts` の SSR 設定も
+（`pkgs/frontend/app/routes/connect.$provider.tsx` が実例、`vite.config.ts` の SSR 設定も
 同様の扱いが必要）。
 
 **検証はフロントではなく Worker が行う。** フロントの hat 表示は UI の都合で、認可の

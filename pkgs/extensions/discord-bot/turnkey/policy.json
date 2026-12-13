@@ -70,14 +70,20 @@
         "",
         "If either selector ever changes — including a change to the RelatedRole",
         "struct in mintFrom — recompute it and update BOTH this file and the ABI",
-        "fragment in `src/chain.ts`, which is this package's only ABI."
+        "fragment in `src/chain.ts`, which is this package's only ABI.",
+        "",
+        "  wallet.id == '4b0ac16e-7b42-5c1d-b783-8aae1e2c6e48' (added 2026-12-13)",
+        "      The organization also holds other signing wallets (e.g. ryuiki-opendata's",
+        "      'ryuiki-toban-bridge'). Without this gate the bot user could sign with any",
+        "      of them within the selectors above. Pinning the wallet keeps each signer's",
+        "      key usable only through its own policy."
       ],
       "parameters": {
         "policyName": "toban-discord-bot-proxy-writes-base",
         "effect": "EFFECT_ALLOW",
         "consensus": "approvers.any(user, user.id == '3e348a79-fc50-4ad5-994e-e517676d9ca6')",
-        "condition": "activity.type == 'ACTIVITY_TYPE_SIGN_TRANSACTION_V2' && eth.tx.chain_id == 8453 && eth.tx.value == 0 && (eth.tx.data[0..10] == '0x40062e89' || eth.tx.data[0..10] == '0x947ec45f')",
-        "notes": "Base production. Allows the Toban Discord bot user to sign ThanksToken.mintFrom (0x40062e89) and HatsQuestModule.submitCompletion (0x947ec45f) only, value 0, chain 8453. Source: pkgs/extensions/discord-bot/turnkey/policy.json"
+        "condition": "activity.type == 'ACTIVITY_TYPE_SIGN_TRANSACTION_V2' && wallet.id == '4b0ac16e-7b42-5c1d-b783-8aae1e2c6e48' && eth.tx.chain_id == 8453 && eth.tx.value == 0 && (eth.tx.data[0..10] == '0x40062e89' || eth.tx.data[0..10] == '0x947ec45f')",
+        "notes": "Base production. Allows the Toban Discord bot user to sign, with the 'Toban Discord Bot Main' wallet only (wallet.id 4b0ac16e-7b42-5c1d-b783-8aae1e2c6e48), ThanksToken.mintFrom (0x40062e89) and HatsQuestModule.submitCompletion (0x947ec45f) only, value 0, chain 8453. Source: pkgs/extensions/discord-bot/turnkey/policy.json"
       }
     },
     {

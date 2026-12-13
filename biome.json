@@ -33,6 +33,7 @@
       "**/frontend/.react-router",
       "**/frontend/**/downloads",
       "**/frontend/**/.react-router",
+      "**/.cloudflare",
       ".claude/worktrees"
     ]
   },

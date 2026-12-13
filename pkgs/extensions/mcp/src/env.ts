@@ -1,10 +1,10 @@
 /**
  * Worker bindings: Cloudflare Workers env shape for `@toban/mcp`.
  *
- * Whether a field is a Workers Secret or a `[vars]` entry is NOT inferable
+ * Whether a field is a Workers Secret or a plain var (`bindings.text()`) is NOT inferable
  * from its name — see the discord-bot `env.ts` note this mirrors. The
- * authoritative split is the secrets comment at the bottom of
- * `wrangler.toml` and `DEPLOYMENT.md` §6-2.
+ * authoritative split is the secrets list in the header of
+ * `cloudflare.config.ts` and `DEPLOYMENT.md` §6-2.
  *
  * NOTE: This Worker holds NO Ethereum private key and no Turnkey stamper
  * credential. It cannot sign anything — writes are always forwarded to

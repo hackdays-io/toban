@@ -12,19 +12,19 @@
     "./eip712": "./src/eip712/mcp-token.ts"
   },
   "scripts": {
-    "dev": "wrangler dev",
-    "deploy:sepolia": "wrangler deploy",
-    "deploy:base": "wrangler deploy --env base",
-    "deploy:dry:sepolia": "wrangler deploy --dry-run --outdir=dist",
-    "deploy:dry:base": "wrangler deploy --dry-run --outdir=dist --env base",
+    "dev": "cf dev",
+    "deploy:sepolia": "cf deploy",
+    "deploy:base": "cf deploy --mode base",
+    "deploy:dry:sepolia": "cf deploy --dry-run",
+    "deploy:dry:base": "cf deploy --dry-run --mode base",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "drizzle:generate": "drizzle-kit generate",
     "mint-mcp-token": "tsx scripts/mint-mcp-token.ts",
-    "db:migrate:local": "wrangler d1 execute toban-identity --local --file=./migrations/0001_init.sql",
-    "db:migrate:remote:sepolia": "wrangler d1 execute toban-identity --remote --file=./migrations/0001_init.sql",
-    "db:migrate:remote:base": "wrangler d1 execute toban-identity-base --remote --env base --file=./migrations/0001_init.sql"
+    "db:migrate:local": "cf d1 raw 6332ba44-8dfe-44c5-8baa-356763b4c7bf --local --sql=\"$(cat ./migrations/0001_init.sql)\"",
+    "db:migrate:remote:sepolia": "cf d1 raw 6332ba44-8dfe-44c5-8baa-356763b4c7bf --sql=\"$(cat ./migrations/0001_init.sql)\"",
+    "db:migrate:remote:base": "cf d1 raw bf40df4f-9e12-48bf-9a80-ef90027d0ba7 --sql=\"$(cat ./migrations/0001_init.sql)\""
   },
   "dependencies": {
     "@toban/identity": "workspace:*",
@@ -38,10 +38,11 @@
     "@types/better-sqlite3": "^7.6.12",
     "@types/node": "^24.19.2",
     "better-sqlite3": "^11.5.0",
+    "cf": "^1.1.0",
     "drizzle-kit": "^0.28.0",
     "tsx": "^4.19.2",
     "typescript": "^5.6.2",
     "vitest": "^3.2.6",
-    "wrangler": "^3.78.10"
+    "wrangler": "^4.173.1"
   }
 }

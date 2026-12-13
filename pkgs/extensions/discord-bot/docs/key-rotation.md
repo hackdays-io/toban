@@ -22,8 +22,8 @@ export TK_ADMIN_KEY=toban-turnkey-admin
 つまり **署名鍵を替えてもポリシーの書き換えは不要**です。署名鍵アドレスに依存しているのは
 次の 2 つだけ:
 
-1. `wrangler.toml` の `TURNKEY_BOT_SIGNER_ADDRESS` — **`[vars]` であって secret ではありません。**
-   ファイルを編集して**再デプロイ**します（`wrangler secret put` ではありません）。
+1. `cloudflare.config.ts` の `TURNKEY_BOT_SIGNER_ADDRESS` — **var（`bindings.text()`）であって secret ではありません。**
+   ファイルを編集して**再デプロイ**します（`cf workers secrets update` ではありません）。
 2. 各ユーザーが `approveMint(spender, value)` で承認した先。これは**オンチェーンの状態**なので、
    ユーザー自身に新アドレスへ承認し直してもらう以外に移す方法はありません。ここがローテーションの
    律速です。
@@ -60,7 +60,7 @@ export TK_ADMIN_KEY=toban-turnkey-admin
 
 2. `0xNEW` に**ガス代を入れます**。ここを忘れると切り替えた瞬間に `/thx` が全部落ちます。
 
-3. `wrangler.toml` の該当環境の `TURNKEY_BOT_SIGNER_ADDRESS` を `0xNEW` にする PR を出し、
+3. `cloudflare.config.ts` の該当 mode の `TURNKEY_BOT_SIGNER_ADDRESS` を `0xNEW` にする PR を出し、
    マージ後にデプロイ:
 
    ```bash
@@ -124,7 +124,7 @@ turnkey request --path /public/v1/submit/create_policy -k "$TK_ADMIN_KEY" --orga
    これで `0xOLD` の署名要求は Turnkey で失敗し、ユーザーの資産は保全されます。
    bot が止まることは許容します。
 
-2. `0xNEW` を作成 → ガスを入れる → `wrangler.toml` を更新 → `deploy:base`。目標 1 時間以内。
+2. `0xNEW` を作成 → ガスを入れる → `cloudflare.config.ts` を更新 → `deploy:base`。目標 1 時間以内。
 
 3. フロントのバナーと、連携済み全ギルド / 全 identity-bound ユーザーへの Discord 通知:
    - 「bot の署名鍵をローテーションしました。`/thx` は約 1 時間停止します」
@@ -177,9 +177,9 @@ stamper はポリシーで縛られているため署名鍵より低リスクで
    ```bash
    K=~/.config/turnkey/keys/toban-discord-bot-base-v2
    printf '%s' "$(cat $K.public)" \
-     | pnpm --filter @toban/discord-bot exec wrangler secret put TURNKEY_API_PUBLIC_KEY --env base
+     | pnpm --filter @toban/discord-bot exec cf workers secrets update TURNKEY_API_PUBLIC_KEY --worker toban-discord-bot-base --type secret_text
    printf '%s' "$(cut -d: -f1 $K.private)" \
-     | pnpm --filter @toban/discord-bot exec wrangler secret put TURNKEY_API_PRIVATE_KEY --env base
+     | pnpm --filter @toban/discord-bot exec cf workers secrets update TURNKEY_API_PRIVATE_KEY --worker toban-discord-bot-base --type secret_text
    ```
 
 4. `/balance` と `/thx`（少額 1 件）で疎通確認。stamper 経路を通るのは `/thx` の方です。
@@ -225,8 +225,8 @@ stamper はポリシーで縛られているため署名鍵より低リスクで
 3. bot の秘密鍵を差し替え（secret は即反映）:
 
    ```bash
-   pnpm --filter @toban/discord-bot exec wrangler secret put VERIFIER_PRIVATE_KEY --env base < verifier.key.pem
-   pnpm --filter @toban/identity    exec wrangler secret put DISCORD_BOT_VERIFIER_PUBLIC_KEY --env base < verifier.pub.pem
+   pnpm --filter @toban/discord-bot exec cf workers secrets update VERIFIER_PRIVATE_KEY --worker toban-discord-bot-base --type secret_text < verifier.key.pem
+   pnpm --filter @toban/identity    exec cf workers secrets update DISCORD_BOT_VERIFIER_PUBLIC_KEY --worker toban-identity-base --type secret_text < verifier.pub.pem
    ```
 
 4. 複数鍵対応を入れた場合は、30 分後（`VERIFIER_TOKEN_TTL_SECONDS` = 15 分 + 余裕）に

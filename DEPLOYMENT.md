@@ -37,7 +37,7 @@ error 10143 で失敗します。
 
 変更したレイヤー以降だけを実行すれば十分です（コントラクトを触っていないなら [1]〜[3] は不要）。
 
-**[5] が [6] より先**なのは、Turnkey で作った署名アドレスが `wrangler.toml` の
+**[5] が [6] より先**なのは、Turnkey で作った署名アドレスが `cloudflare.config.ts` の
 `TURNKEY_BOT_SIGNER_ADDRESS`（var）に入るためです。var はデプロイ時に焼き込まれるので、
 後から入れると再デプロイが必要になります。
 
@@ -50,7 +50,8 @@ error 10143 で失敗します。
 | Chain ID | `11155111` | `8453` |
 | `--network` | `sepolia` | `base` |
 | pnpm script 接尾辞 | `:sepolia` | `:base` |
-| wrangler 設定 | **top-level**（`[env.sepolia]` は無い） | `[env.base]`（`--env base`） |
+| `cloudflare.config.ts` の mode | **`--mode` 無し**（既定。`--mode sepolia` も可） | `--mode base` |
+| Worker 名 | `toban-<pkg>` | `toban-<pkg>-base` |
 
 ## 環境変数
 
@@ -60,13 +61,13 @@ error 10143 で失敗します。
 | `pkgs/subgraph/config/<net>.json` | `address`（BigBang） / `startBlock` |
 | `pkgs/frontend/.env`（Sepolia）<br>`pkgs/frontend/.env.base`（Base） | `VITE_BIGBANG_ADDRESS` ほか `VITE_*` / `VITE_GOLDSKY_GRAPHQL_ENDPOINT` |
 | Vercel の環境変数（**`VITE_` 無し = サーバー専用**） | `NAMESPACE_API_KEY` / `NAMESPACE_MODE` / `ENS_PARENT_NAME` / `NAMESPACE_TIMEOUT_MS` |
-| `pkgs/extensions/*/wrangler.toml` の `[vars]` | **公開値のみ**。`CHAIN_ID` / `GOLDSKY_GRAPHQL_ENDPOINT` / `TURNKEY_ORGANIZATION_ID` / `TURNKEY_BOT_SIGNER_ADDRESS` / `IDENTITY_WORKER_URL` / `BOT_WORKER_URL` など |
-| Worker secrets（`wrangler secret put`） | 鍵・トークンを含む値すべて → **[§6-2 の一覧](#6-2-secret-一覧)** |
+| `pkgs/extensions/*/cloudflare.config.ts` の `bindings.text()` | **公開値のみ**。`CHAIN_ID` / `GOLDSKY_GRAPHQL_ENDPOINT` / `TURNKEY_ORGANIZATION_ID` / `TURNKEY_BOT_SIGNER_ADDRESS` / `IDENTITY_WORKER_URL` / `BOT_WORKER_URL` など |
+| Worker secrets（`cf workers secrets update`） | 鍵・トークンを含む値すべて → **[§6-2 の一覧](#6-2-secret-一覧)** |
 | shell（Turnkey 操作時） | `TK_ORG` / `TK_ADMIN_KEY` |
 
-`[vars]` は **named environment に継承されません**。Base 用は `[env.base.vars]` に書き直します。
-また、**同名の値が `[vars]` にあると deploy 時に secret を上書きします** — secret にする名前は
-`vars` から完全に削除してください。
+`cloudflare.config.ts` は mode ごとに設定を丸ごと返すので、**Sepolia と Base の間で値は継承されません**。
+また、**同名の値が `bindings.text()` にあると deploy 時に secret を上書きします** — secret にする名前は
+その mode の `env` から完全に削除してください。
 
 `NAMESPACE_API_KEY` は**フロントのビルド時ではなく Vercel の環境変数**に入れます（`VITE_` を
 付けるとクライアントバンドルに露出する）。ローカルでは `.env` / `.env.base` に `VITE_` 無しで
@@ -132,7 +133,7 @@ bot は Ethereum 秘密鍵を持ちません。tx の署名は Turnkey の TEE �
 
 ```bash
 cd pkgs/extensions/discord-bot
-export TK_ORG=<organization-id>          # wrangler.toml の TURNKEY_ORGANIZATION_ID と同じ値
+export TK_ORG=<organization-id>          # cloudflare.config.ts の TURNKEY_ORGANIZATION_ID と同じ値
 export TK_ADMIN_KEY=<root ユーザーの API キー名>   # ~/.config/turnkey/keys/ 上のファイル名
 ```
 
@@ -145,7 +146,7 @@ turnkey wallets accounts create --wallet "<wallet-name>" \
   --address-format ADDRESS_FORMAT_ETHEREUM -k "$TK_ADMIN_KEY" --organization "$TK_ORG"
 turnkey wallets accounts list --wallet "<wallet-name>" \
   -k "$TK_ADMIN_KEY" --organization "$TK_ORG" | jq -r '.accounts[].address'
-#   → このアドレスを wrangler.toml の TURNKEY_BOT_SIGNER_ADDRESS に記入し、
+#   → このアドレスを cloudflare.config.ts の TURNKEY_BOT_SIGNER_ADDRESS に記入し、
 #     対象チェーンのネイティブトークン（ガス代）を入金する
 
 # (b) stamper 鍵ペアを作る（形式変換は不要）
@@ -159,7 +160,7 @@ turnkey generate api-key --organization "$TK_ORG" --key-name <stamper-key-name>
 [§6-3](#6-3-secret-の投入) で、**Worker をデプロイした後**に行います。
 
 このうち **deploy 前に必要なのは (a) のアドレスだけ**です。`TURNKEY_BOT_SIGNER_ADDRESS` は
-`wrangler.toml` の `[vars]` にあり、var はデプロイ時に焼き込まれるためです。
+`cloudflare.config.ts` の var にあり、var はデプロイ時に焼き込まれるためです。
 stamper 鍵は secret なので、デプロイ後にいつでも入れられます（投入即反映）。
 
 ### 5-2. ポリシーの適用（初回 + セレクタを変えたとき）
@@ -193,8 +194,13 @@ pnpm --filter @toban/mcp         deploy:<sepolia|base>
 に自分のテーブル（`mcp_tokens` / `used_mcp_auth_nonces`）を持つので、`db:migrate:remote`
 はどちらのパッケージでも 1 回ずつ、環境ごとに実行します。
 
-secret が未投入でも deploy は成功します（実行時に落ちるだけ）。逆に `[vars]` の値は
-デプロイ時に焼き込まれるので、**var は deploy 前に `wrangler.toml` へ書いておく**必要があります。
+secret が未投入でも deploy は成功します（実行時に落ちるだけ）。逆に var（`bindings.text()`）の値は
+デプロイ時に焼き込まれるので、**var は deploy 前に `cloudflare.config.ts` へ書いておく**必要があります。
+
+Cloudflare の操作はすべて **cf CLI**（`cf`、各 Worker パッケージの devDependency）で行います。
+wrangler は cf がバンドラとして内部で使うだけで、直接は実行しません。初回は `pnpm identity exec cf auth login`
+（確認は `cf auth whoami`）。wrangler のログインは引き継がれません。CI では `CLOUDFLARE_API_TOKEN` と
+`CLOUDFLARE_ACCOUNT_ID` を使います。
 
 ### 6-1. 自分で生成する値
 
@@ -209,7 +215,8 @@ openssl pkey -in verifier.key.pem -pubout -out verifier.pub.pem                 
 
 ### 6-2. secret 一覧
 
-**`--env base` を付けると Base、付けないと Sepolia**に入ります。**投入即反映で再デプロイ不要**です。
+secret は **Worker 名で入れ先が決まります**（`--worker toban-<pkg>` が Sepolia、`--worker toban-<pkg>-base` が Base）。
+**投入即反映で再デプロイ不要**です。
 
 `@toban/identity`:
 
@@ -258,33 +265,31 @@ openssl pkey -in verifier.key.pem -pubout -out verifier.pub.pem                 
 `printf` かファイルリダイレクトで流し込みます。
 
 ```bash
-# 1 行の値
+# 1 行の値（--type secret_text を付けると標準入力から読む）
 printf '%s' "$VALUE" \
-  | pnpm --filter @toban/discord-bot exec wrangler secret put LOOKUP_READ_SECRET --env base
+  | pnpm discord-bot exec cf workers secrets update LOOKUP_READ_SECRET --worker toban-discord-bot-base --type secret_text
 
 # Turnkey stamper（§5-1(b) で生成した鍵。.private は `:p256` を落として投入する）
 K=~/.config/turnkey/keys/<stamper-key-name>
 printf '%s' "$(cat $K.public)" \
-  | pnpm --filter @toban/discord-bot exec wrangler secret put TURNKEY_API_PUBLIC_KEY --env base
+  | pnpm discord-bot exec cf workers secrets update TURNKEY_API_PUBLIC_KEY --worker toban-discord-bot-base --type secret_text
 printf '%s' "$(cut -d: -f1 $K.private)" \
-  | pnpm --filter @toban/discord-bot exec wrangler secret put TURNKEY_API_PRIVATE_KEY --env base
+  | pnpm discord-bot exec cf workers secrets update TURNKEY_API_PRIVATE_KEY --worker toban-discord-bot-base --type secret_text
 
 # 複数行の PEM
-pnpm --filter @toban/discord-bot exec wrangler secret put VERIFIER_PRIVATE_KEY --env base < verifier.key.pem
-pnpm --filter @toban/identity    exec wrangler secret put DISCORD_BOT_VERIFIER_PUBLIC_KEY --env base < verifier.pub.pem
+pnpm discord-bot exec cf workers secrets update VERIFIER_PRIVATE_KEY --worker toban-discord-bot-base --type secret_text < verifier.key.pem
+pnpm identity    exec cf workers secrets update DISCORD_BOT_VERIFIER_PUBLIC_KEY --worker toban-identity-base --type secret_text < verifier.pub.pem
 
 # 投入済みの名前を確認（値は見えません）
-pnpm --filter @toban/discord-bot exec wrangler secret list --env base
+pnpm discord-bot exec cf workers secrets list --worker toban-discord-bot-base
 ```
 
 投入が終わったら、生成した鍵ファイル（stamper と verifier）は**ローカルから削除**してください。
 
-> ⚠️ **デプロイ前に `secret put` しないでください。** 対象 Worker がまだ存在しない場合、wrangler は
-> 「その名前の Worker を作って secret を付けるか？」と聞き、**中身が
-> `export default { fetch() {} }` だけ・bindings が全て空のプレースホルダ Worker を作成**します。
-> しかもこの確認は**非対話環境では自動的に「はい」**に倒れる実装なので、worker 名を打ち間違えると
-> 気づかないままゴミの Worker がアカウントに増えます。
-> deploy を先に済ませておけば、この分岐自体に入りません。
+> ⚠️ **デプロイ前に secret を入れないでください。** secret は既存の Worker に付くものです。
+> 以前の wrangler（`secret put`）は Worker が無いと**空のプレースホルダ Worker を黙って作成**しました。
+> cf で Worker が無いときの挙動はまだ確かめていないので、`--worker` の名前を打ち間違えないよう、
+> 投入後は `cf workers secrets list` で入れ先を確かめてください。
 
 ---
 
@@ -304,8 +309,8 @@ curl -s -X POST "<GOLDSKY_ENDPOINT>" -H "content-type: application/json" \
 # フロントエンド
 pnpm frontend typecheck && pnpm frontend build
 
-# Worker のログを見ながら Discord でコマンドを実行
-pnpm --filter @toban/discord-bot exec wrangler tail --env base --format pretty
+# Worker のログを見ながら Discord でコマンドを実行（Workers Logs の NDJSON。identity は Workers Logs が無効）
+pnpm discord-bot exec cf observability tail --worker toban-discord-bot-base | jq .
 
 # Turnkey（対象チェーンのポリシーがあること）
 turnkey request --path /public/v1/query/list_policies -k "$TK_ADMIN_KEY" \

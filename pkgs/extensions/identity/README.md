@@ -237,11 +237,11 @@ scripts/
 ## コマンド
 
 ```
-pnpm --filter @toban/identity dev              # wrangler dev (Miniflare)
+pnpm --filter @toban/identity dev              # cf dev --port 8788 (local state: .cloudflare/state)
 pnpm --filter @toban/identity test             # vitest run
 pnpm --filter @toban/identity typecheck        # tsc --noEmit
-pnpm --filter @toban/identity deploy:sepolia    # → toban-identity       (top-level 設定)
-pnpm --filter @toban/identity deploy:base       # → toban-identity-base  (--env base)
+pnpm --filter @toban/identity deploy:sepolia    # → toban-identity       (--mode 無し)
+pnpm --filter @toban/identity deploy:base       # → toban-identity-base  (--mode base)
 pnpm --filter @toban/identity deploy:dry:sepolia
 pnpm --filter @toban/identity deploy:dry:base
 pnpm --filter @toban/identity db:migrate:local
@@ -257,23 +257,23 @@ identity Worker は 2 つの外部サービスに依存します — Cloudflare 
 ### Step 1 — Cloudflare の前準備
 
 1. **アカウント作成** — https://dash.cloudflare.com で。staging 用なら free tier で十分です。
-2. **wrangler でログイン**:
+2. **cf でログイン**:
    ```bash
-   pnpm --filter @toban/identity exec wrangler login
+   pnpm --filter @toban/identity exec cf auth login
    ```
-   ブラウザが開き、OAuth で `workers:write` / `d1:write` 等の権限を付与します。
+   OAuth の認可リンクがブラウザで開きます。cf は自分の認証情報を持つので、wrangler のログインは引き継がれません。
 3. **デプロイ先アカウントを確認**:
    ```bash
-   pnpm --filter @toban/identity exec wrangler whoami
+   pnpm --filter @toban/identity exec cf auth whoami
    ```
 
 ### Step 2 — D1 データベースを作る
 
 ```bash
-pnpm --filter @toban/identity exec wrangler d1 create toban-identity
+pnpm --filter @toban/identity exec cf d1 create --name toban-identity
 ```
 
-`database_id` (UUID) が出力されるので、`wrangler.toml` の `[[d1_databases]]` ブロックに貼ります。`binding = "DB"` と `database_name = "toban-identity"` の行はそのままで OK。
+D1 の id (UUID) が出力されるので、`cloudflare.config.ts` の該当 mode の `DB: bindings.d1({ name: "toban-identity", id: "..." })` の `id` に貼ります。同じ D1 を使う discord-bot / mcp の `cloudflare.config.ts`、identity / mcp の `db:migrate:*` スクリプト（`cf d1` は名前ではなく **id** を取ります）、`mcp/scripts/mint-mcp-token.ts` の id も揃えてください。
 
 スキーマを適用:
 
@@ -281,7 +281,7 @@ pnpm --filter @toban/identity exec wrangler d1 create toban-identity
 pnpm --filter @toban/identity db:migrate:remote:sepolia   # 本番は db:migrate:remote:base
 ```
 
-(動作確認: `wrangler d1 execute toban-identity --remote --command="SELECT name FROM sqlite_master WHERE type='table'"` で `identities` / `platform_links` / `used_binding_nonces` / `used_install_state_jtis` の 4 つが見えれば成功)
+(動作確認: `pnpm --filter @toban/identity exec cf d1 query <D1-ID> --sql="SELECT name FROM sqlite_master WHERE type='table'"` で `identities` / `platform_links` / `used_binding_nonces` / `used_install_state_jtis` の 4 つが見えれば成功)
 
 ### Step 3 — Ethereum RPC URL を取得
 
@@ -318,8 +318,8 @@ cat pkgs/extensions/identity/.dev-keys/verifier-private.pem   # → discord-bot 
 ```bash
 # A. ファイルから pipe (Bash, zsh):
 cd pkgs/extensions/identity
-pnpm exec wrangler secret put DISCORD_BOT_VERIFIER_PUBLIC_KEY \
-  < .dev-keys/verifier-public.pem
+pnpm exec cf workers secrets update DISCORD_BOT_VERIFIER_PUBLIC_KEY \
+  --worker toban-identity --type secret_text < .dev-keys/verifier-public.pem
 
 # B. Cloudflare dashboard:
 #    dash.cloudflare.com → Workers & Pages → toban-identity → Settings →
@@ -330,7 +330,7 @@ pnpm exec wrangler secret put DISCORD_BOT_VERIFIER_PUBLIC_KEY \
 
 ```bash
 printf '%s' "https://eth-sepolia.g.alchemy.com/v2/<key>" \
-  | pnpm --filter @toban/identity exec wrangler secret put RPC_URL
+  | pnpm --filter @toban/identity exec cf workers secrets update RPC_URL --worker toban-identity --type secret_text
 ```
 
 **共有シークレット 2 本** — discord-bot Worker と**同じ値**を入れます。片方だけ、あるいは値が
@@ -341,11 +341,15 @@ printf '%s' "https://eth-sepolia.g.alchemy.com/v2/<key>" \
 SHARED_LOOKUP=$(openssl rand -hex 32)
 SHARED_WRITE=$(openssl rand -hex 32)
 
-for pkg in @toban/identity @toban/discord-bot; do
-  printf '%s' "$SHARED_LOOKUP" | pnpm --filter $pkg exec wrangler secret put LOOKUP_READ_SECRET
-  printf '%s' "$SHARED_WRITE"  | pnpm --filter $pkg exec wrangler secret put PLATFORM_LINK_WRITE_SECRET
+for w in toban-identity toban-discord-bot; do   # Base は toban-identity-base / toban-discord-bot-base
+  printf '%s' "$SHARED_LOOKUP" | pnpm identity exec cf workers secrets update LOOKUP_READ_SECRET --worker $w --type secret_text
+  printf '%s' "$SHARED_WRITE"  | pnpm identity exec cf workers secrets update PLATFORM_LINK_WRITE_SECRET --worker $w --type secret_text
 done
 ```
+
+secret は Worker 名で入れ先が決まり、**投入は Worker をデプロイした後**に行います（Step 6 の後に実行してください。
+理由は [`DEPLOYMENT.md` §6-3](../../../DEPLOYMENT.md#6-3-secret-の投入)）。投入後は
+`pnpm identity exec cf workers secrets list --worker toban-identity` で入れ先を確かめてください。
 
 この Worker に必要な secret は `DISCORD_BOT_VERIFIER_PUBLIC_KEY` / `RPC_URL` /
 `LOOKUP_READ_SECRET` / `PLATFORM_LINK_WRITE_SECRET` の **4 本**です
@@ -371,23 +375,21 @@ bot Worker が古い identity URL でデプロイ済みでも修正は不要で�
 
 ### Step 7 — discord-bot 側との連携確認
 
-discord-bot 側の `wrangler.toml` に以下があります:
+discord-bot 側の `cloudflare.config.ts` に以下があります（Sepolia mode。Base mode は `toban-identity-base`）:
 
-```toml
-[[services]]
-binding = "IDENTITY"
-service = "toban-identity"
+```ts
+IDENTITY: bindings.worker({ worker: "toban-identity" }),
 ```
 
-この `toban-identity` という名前が **この package の `wrangler.toml` の `name =`** と完全一致している必要があります。リネームしたら両方更新 + bot 側を再デプロイ。
+この `toban-identity` という名前が **この package の `cloudflare.config.ts` の `worker.name`** と完全一致している必要があります。リネームしたら両方更新 + bot 側を再デプロイ。
 
 bot 側にも上で設定した公開鍵に対応する `VERIFIER_PRIVATE_KEY` を投入する必要があります — 対称の手順が [discord-bot README: デプロイ手順](../discord-bot/README.md#デプロイ手順) にあります。
 
 ### 環境の分かれ方
 
-staging（Sepolia）と production（Base）は**すでに分離済み**です。Sepolia は wrangler の
-**top-level 設定**（worker `toban-identity`、D1 `toban-identity`）、Base は `[env.base]`
-（worker `toban-identity-base`、D1 `toban-identity-base`）で、`[env.sepolia]` は存在しません。
+staging（Sepolia）と production（Base）は**すでに分離済み**です。Sepolia は `cloudflare.config.ts` の
+**`--mode` 無し**（worker `toban-identity`、D1 `toban-identity`）、Base は `--mode base`
+（worker `toban-identity-base`、D1 `toban-identity-base`）で、それ以外の mode は throw します。
 **同一 Cloudflare アカウント**内で worker 名と D1 によって分けています。
 
 D1 を共有していないのは、`platform_links` が guild → treeId を持ち、treeId がチェーン固有だからです。

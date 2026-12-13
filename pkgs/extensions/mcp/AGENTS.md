@@ -59,7 +59,7 @@ this file is the "moved here" summary the design doc pointed at.
   it is what stops this endpoint from being a D1-read amplifier.
 - **This package owns exactly one table's worth of data: the `tbn2`
   registry (`mcp_tokens`, `used_mcp_auth_nonces`).** It lives in the same
-  physical D1 as `@toban/identity`'s tables (see `wrangler.toml`), but this
+  physical D1 as `@toban/identity`'s tables (see `cloudflare.config.ts`), but this
   package never reads or writes an identity table directly — identity
   resolution goes through the `IDENTITY` service binding
   (`src/identity.ts`), the same HTTP-boundary rule discord-bot follows.
@@ -226,13 +226,13 @@ test/                  Vitest unit tests (no network, no chain, no real D1)
 ## Commands
 
 ```
-pnpm --filter @toban/mcp dev                # wrangler dev
+pnpm --filter @toban/mcp dev                # cf dev
 pnpm --filter @toban/mcp test                # vitest run
 pnpm --filter @toban/mcp typecheck           # tsc --noEmit
-pnpm --filter @toban/mcp deploy:dry:sepolia  # dry-run (top-level config)
-pnpm --filter @toban/mcp deploy:sepolia      # → toban-mcp       (top-level)
-pnpm --filter @toban/mcp deploy:base         # → toban-mcp-base  (--env base)
-pnpm mcp mint-mcp-token <treeId> <label> [--env base]   # operator escape hatch
+pnpm --filter @toban/mcp deploy:dry:sepolia  # cf deploy --dry-run
+pnpm --filter @toban/mcp deploy:sepolia      # → toban-mcp       (no --mode)
+pnpm --filter @toban/mcp deploy:base         # → toban-mcp-base  (--mode base)
+pnpm mcp mint-mcp-token <treeId> <label> [--mode base]  # operator escape hatch
 ```
 
 **Deploying**: read `DEPLOYMENT.md` (repo root) first. Non-obvious constraints:
@@ -241,8 +241,12 @@ pnpm mcp mint-mcp-token <treeId> <label> [--env base]   # operator escape hatch
   worker service-binds to *both* `toban-identity` (read-only identity
   resolution) and `toban-discord-bot` (the `CONFIRM` adapter) by name — a
   missing binding target fails the deploy with Cloudflare error 10143.
-- **Sepolia is the wrangler top-level config** (worker `toban-mcp`); only
-  Base is a named env. There is no `[env.sepolia]`.
+- **Cloudflare is operated with the `cf` CLI only** (root `AGENTS.md`).
+  Config is `cloudflare.config.ts`; **Sepolia is the default mode** (worker
+  `toban-mcp`) and Base is `--mode base`. Any other mode throws.
+- The service-binding names and D1 ids in the three extensions'
+  `cloudflare.config.ts` (and `scripts/mint-mcp-token.ts`) must agree —
+  `test/cloudflare-config.test.ts` pins that.
 - **Shares D1 with `@toban/identity` and `@toban/discord-bot`**
   (`toban-identity` / `toban-identity-base`), but owns only the `mcp_tokens`
   / `used_mcp_auth_nonces` tables in it. Run its own migration once per

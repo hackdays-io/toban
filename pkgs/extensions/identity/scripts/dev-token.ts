@@ -3,7 +3,7 @@
  *
  * Generates a P-256 verifier keypair (stored under `.dev-keys/`) on first
  * run and writes the matching SPKI public key into `.dev.vars` so
- * `wrangler dev` picks it up as `DISCORD_BOT_VERIFIER_PUBLIC_KEY`. Then
+ * `cf dev` picks it up as `DISCORD_BOT_VERIFIER_PUBLIC_KEY`. Then
  * issues an ES256 `verifier_token` JWT for the supplied Discord snowflake
  * so a developer can paste it into `/connect/discord?token=…` and exercise
  * the full signing flow without running the bot worker.
@@ -60,7 +60,7 @@ async function ensureKeys(): Promise<{ pkcs8: string; spki: string }> {
   const spki = await exportSPKI(publicKey);
   writeFileSync(privatePath, pkcs8, { mode: 0o600 });
   writeFileSync(publicPath, spki, { mode: 0o644 });
-  // Newline-escaped for .dev.vars (wrangler reads KEY="value" lines).
+  // Newline-escaped for .dev.vars (cf dev reads KEY="value" lines).
   const escapedSpki = spki.replace(/\n/g, "\\n");
   const lines = [
     `DISCORD_BOT_VERIFIER_PUBLIC_KEY="${escapedSpki}"`,

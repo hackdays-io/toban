@@ -29,14 +29,14 @@ bot は `IDENTITY` service binding で identity Worker を**名前で**参照し
 
 | | Sepolia（staging） | Base（production） |
 |---|---|---|
-| wrangler 設定 | **top-level**（`[env.sepolia]` は存在しない） | `[env.base]` |
-| デプロイ | `deploy:sepolia` | `deploy:base`（`--env base`） |
+| `cloudflare.config.ts` の mode | **`--mode` 無し**（`--mode sepolia` でも同じ） | `--mode base` |
+| デプロイ | `deploy:sepolia` | `deploy:base`（`--mode base`） |
 | Worker（identity） | `toban-identity` | `toban-identity-base` |
 | Worker（bot） | `toban-discord-bot` | `toban-discord-bot-base` |
 | D1 | `toban-identity` | `toban-identity-base` |
 
-> **Sepolia は「top-level 設定」がそのままデプロイ対象**です。`wrangler dev` の既定でもあります。
-> `[env.sepolia]` を足すと top-level と二重になるので、意図的に置いていません。
+> **Sepolia は「`--mode` 無し」がそのままデプロイ対象**です。`cf dev` の既定でもあります。
+> それ以外の mode（打ち間違いを含む）は `cloudflare.config.ts` が throw するので、別の Worker に落ちることはありません。
 
 **D1 を分けている理由**: `platform_links` は guild → treeId を持ち、treeId はチェーン固有です。
 共有すると Sepolia のテストデータが Base 本番に混ざります。
@@ -46,35 +46,30 @@ bot は `IDENTITY` service binding で identity Worker を**名前で**参照し
 
 ## 3. `vars` と `secret` の関係（事故が多い）
 
-- **同名の値が `[vars]`（平文）にあると、deploy 時に var が secret を上書きします。**
-  secret にしたい名前（`RPC_URL` / `HATS_GRAPHQL_ENDPOINT` など）は、その環境の `vars` ブロックから
-  **完全に削除**してから `wrangler secret put` してください。
-- **top-level の `[vars]` は named environment に継承されません。** `[env.base]` は
-  `vars` / `d1_databases` / `services` を全部書き直す必要があります。実際に降りてくる値は
-  `wrangler deploy --dry-run --env base` の `Vars:` 出力で確認できます。
+- **同名の値が var（`bindings.text()`、平文）にあると、deploy 時に var が secret を上書きします。**
+  secret にしたい名前（`RPC_URL` / `HATS_GRAPHQL_ENDPOINT` など）は、その mode の `env` から
+  **完全に削除**してから `cf workers secrets update` してください。
+- **mode 同士は何も継承しません。** `cloudflare.config.ts` の各 mode は
+  var / D1 / service binding を全部自分で書いています。実際に降りてくる値は
+  `cf deploy --dry-run --mode base`（`pnpm <pkg> deploy:dry:base`）の bindings 表
+  （Environment Variables を含む）で確認できます。
 - **secret は投入即反映（再デプロイ不要）**。`vars` とコード変更は再デプロイが必要です。
   裏を返すと **`vars` は deploy 前に書いておく必要があり、secret は deploy 後で構いません**。
-- **secret の投入は deploy の後に**。まだ存在しない Worker に `wrangler secret put` すると、
-  wrangler は「その名前の Worker を作って secret を付けるか？」と確認したうえで、中身が
-  `export default { fetch() {} }` だけ・**bindings が全て空のプレースホルダ Worker** を作ります。
-  この確認は**非対話環境では自動的に「はい」**に倒れる実装（`{ defaultValue: true, fallbackValue: true }`）
-  なので、worker 名を打ち間違えると気づかないままゴミの Worker が増えます。
+- **secret の投入は deploy の後に**。secret は既存の Worker に付くものです。以前の wrangler
+  （`secret put`）は Worker が無いと**空のプレースホルダ Worker を黙って作成**しました。
+  cf で Worker が無いときの挙動はまだ確かめていないので、`--worker` の名前を打ち間違えないよう、
+  投入後は `cf workers secrets list` で入れ先を確かめてください。
 
-### ⚠️ 無視してよい警告（直すと壊れる）
+### ⚠️ Base の `HATS_GRAPHQL_ENDPOINT` は var に書かない（書くと壊れる）
 
-`deploy:base` で必ず出ます:
-
-```
-"vars.HATS_GRAPHQL_ENDPOINT" exists at the top level, but not on "env.base.vars".
-```
-
-**意図どおりです。** Base の Hats エンドポイントは The Graph Gateway の URL で API キーを含むため
-secret として投入しています。警告に従って `[env.base.vars]` に追記すると、**平文の var が secret を
+Sepolia の `env` にはある `HATS_GRAPHQL_ENDPOINT` が、Base の `env` には**意図的にありません**。
+Base の Hats エンドポイントは The Graph Gateway の URL で API キーを含むため
+secret として投入しています。揃えようとして Base の `env` に `bindings.text()` で追記すると、**平文の var が secret を
 上書きして壊れます**。
 
 ## 4. Secrets
 
-secret は **Worker 名ごと**にスコープされます。環境ごとに投入してください（`--env` 無し = Sepolia）。
+secret は **Worker 名ごと**にスコープされます。環境ごとに、`--worker` に Worker 名を指定して投入してください（`toban-<pkg>` = Sepolia、`toban-<pkg>-base` = Base）。
 
 | Worker | secret |
 |---|---|
@@ -87,8 +82,9 @@ secret は **Worker 名ごと**にスコープされます。環境ごとに投�
 改行が混ざると壊れるので、プロンプトに貼らず `printf` かファイルリダイレクトで流し込みます:
 
 ```bash
-printf '%s' "$VALUE" | pnpm --filter @toban/discord-bot exec wrangler secret put NAME --env base
-pnpm --filter @toban/identity exec wrangler secret put NAME --env base < key.pem   # 複数行 PEM
+printf '%s' "$VALUE" | pnpm discord-bot exec cf workers secrets update NAME --worker toban-discord-bot-base --type secret_text
+pnpm identity exec cf workers secrets update NAME --worker toban-identity-base --type secret_text < key.pem   # 複数行 PEM
+pnpm discord-bot exec cf workers secrets list --worker toban-discord-bot-base   # 投入済みの名前を確認
 ```
 
 ## 5. エラー: 症状 → 原因
@@ -96,11 +92,11 @@ pnpm --filter @toban/identity exec wrangler secret put NAME --env base < key.pem
 | 症状 | 原因 |
 |---|---|
 | `Service binding 'IDENTITY' references Worker '…' which was not found [10143]` | identity Worker が未デプロイ。identity → bot の順で deploy する（§1） |
-| `D1 binding 'DB' references database '<id>' which was not found [10181]` | その D1 がこのアカウントに無い。エラー URL 中の `/accounts/<id>/` が意図したアカウントか確認。新環境なら `wrangler d1 create <name>` して `database_id` を更新 |
-| `Authentication error [10000]` | wrangler が別アカウントを見に行っている。`wrangler whoami` で確認 |
+| `D1 binding 'DB' references database '<id>' which was not found [10181]` | その D1 がこのアカウントに無い。エラー URL 中の `/accounts/<id>/` が意図したアカウントか確認。新環境なら `cf d1 create --name <name>` して、返ってきた id で 3 Worker の `cloudflare.config.ts` の `bindings.d1({ id })`・identity / mcp の `db:migrate:*`・`mcp/scripts/mint-mcp-token.ts` を更新 |
+| `Authentication error [10000]` | cf が別アカウントを見に行っている。`cf auth whoami` と `CLOUDFLARE_ACCOUNT_ID` を確認 |
 | `ERR_PNPM_INVALID_DEPLOY_TARGET` | `pnpm --filter X deploy` を使っている（§2） |
 
-> ⚠️ **`CLOUDFLARE_ACCOUNT_ID` を export したまま放置しないこと。** wrangler がそのアカウントに
+> ⚠️ **`CLOUDFLARE_ACCOUNT_ID` を export したまま放置しないこと。** cf がそのアカウントに
 > 固定され、別アカウントを触るときに 10181 / 10143 を踏みます。使ったら `unset` する。
 
 その他の症状別の対処は
@@ -110,10 +106,10 @@ pnpm --filter @toban/identity exec wrangler secret put NAME --env base < key.pem
 ## 6. デバッグ
 
 ```bash
-pnpm --filter @toban/discord-bot exec wrangler tail --env base --format pretty
+pnpm discord-bot exec cf observability tail --worker toban-discord-bot-base | jq .   # Workers Logs の NDJSON
 ```
 
 を起動した状態で Discord コマンドを実行すると、`console.*` と未捕捉例外が流れます。
 `/thx` のような defer + followup の経路は、followup の失敗がここでしか見えません。
-Workers Logs は `wrangler.toml` の `[observability]` で有効化済みです
-（**named environment に継承されない**ので `[env.base.observability]` にも書いてあります）。
+Workers Logs は `cloudflare.config.ts` の `observability: { enabled: true }` で有効化済みです
+（**mode 同士は継承しない**ので、各 mode に書いてあります。identity は無効なので `cf observability tail` では見えません）。

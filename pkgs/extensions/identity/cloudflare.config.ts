@@ -26,6 +26,11 @@ import { bindings, defineConfig } from "cf/config";
  * dev: `.dev.vars`).
  *   DISCORD_BOT_VERIFIER_PUBLIC_KEY  - ES256 SPKI PEM matching the discord-bot
  *                                      worker's VERIFIER_PRIVATE_KEY (same env).
+ *   KUKAN_VERIFIER_PUBLIC_KEY        - ES256 SPKI PEM of the ryuiki-opendata
+ *                                      toban-bridge (`kukan` provider). Unset →
+ *                                      `kukan` connects fail verifier_token_invalid.
+ *   KUKAN_VERIFIER_ISSUER            - optional; `iss` of the bridge's JWT.
+ *                                      Default "kukan-toban-bridge".
  *   RPC_URL                          - Sepolia/Base RPC for EIP-1271 / ERC-6492
  *                                      smart-wallet signature verification on
  *                                      /api/connect (must match the env's chain).

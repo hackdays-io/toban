@@ -455,7 +455,7 @@ interface McpTokenSectionProps {
 
 // Lets a workspace admin self-issue an MCP token for an AI agent (OpenClaw,
 // etc.) without operator involvement — see docs/mcp-extraction.md §5. The
-// signature scheme mirrors connect.discord.tsx: sign an EIP-712 message with
+// signature scheme mirrors connect.$provider.tsx: sign an EIP-712 message with
 // the Privy wallet, POST { message, signature } to the MCP Worker, which
 // recovers the signer and re-derives admin status itself. `isAdmin` below is
 // UX-only — hiding the section for members who could never issue a token —

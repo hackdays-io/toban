@@ -31,7 +31,7 @@ Base のポリシーで Sepolia の署名を通すことはできません。
 | Sepolia 署名鍵 | `0xae4E13De7C14Dff7ff296De69cADf3A7F5208461`（wallet `Toban Dev`, `m/44'/60'/0'/0/0`） |
 | ポリシー | Base 用 1 本のみ（`f37e6551-2ef0-4436-927c-8b251cb8303d`）。**Sepolia 用は未適用** — §10 参照 |
 
-> **この表はリポジトリ側の値（`wrangler.toml` / `turnkey/policy.json`）を写したものです。**
+> **この表はリポジトリ側の値（`cloudflare.config.ts` / `turnkey/policy.json`）を写したものです。**
 > Turnkey に実際に登録されている内容とずれることがあるので、疑わしいときは §9 の
 > `list_policies` / `list_users` で実機を確認してください。org・root user・Sepolia 署名鍵は
 > 2026-07-26 に実機確認済み、Base の bot user と署名鍵はその後の鍵ローテーションで
@@ -41,7 +41,7 @@ Base のポリシーで Sepolia の署名を通すことはできません。
 
 | 置き場所 | 変数 | ずれたときの症状 |
 |---|---|---|
-| `wrangler.toml` の `[vars]` | `TURNKEY_BOT_SIGNER_ADDRESS` | bot が別アドレスで署名しようとして Turnkey が 404 |
+| `cloudflare.config.ts` の var（`bindings.text()`） | `TURNKEY_BOT_SIGNER_ADDRESS` | bot が別アドレスで署名しようとして Turnkey が 404 |
 | `turnkey/policy.json` | `signer` / `consensus` の user id | 署名要求が 403（`No policies evaluated to outcome: Allow`） |
 | `pkgs/frontend/.env.base` | `VITE_DISCORD_BOT_SIGNER_ADDRESS` | questAgentHat と mint 許可が**旧アドレスに付いたまま**になり、`/quest submit` が `NotQuestAgent()`、`/thx` が allowance 不足で失敗 |
 
@@ -178,10 +178,10 @@ Worker への投入（`.private` の `:p256` サフィックスだけ落とす�
 K=~/.config/turnkey/keys/toban-discord-bot-base
 
 printf '%s' "$(cat $K.public)" \
-  | pnpm --filter @toban/discord-bot exec wrangler secret put TURNKEY_API_PUBLIC_KEY --env base
+  | pnpm --filter @toban/discord-bot exec cf workers secrets update TURNKEY_API_PUBLIC_KEY --worker toban-discord-bot-base --type secret_text
 
 printf '%s' "$(cut -d: -f1 $K.private)" \
-  | pnpm --filter @toban/discord-bot exec wrangler secret put TURNKEY_API_PRIVATE_KEY --env base
+  | pnpm --filter @toban/discord-bot exec cf workers secrets update TURNKEY_API_PRIVATE_KEY --worker toban-discord-bot-base --type secret_text
 ```
 
 `src/signer/turnkey.ts` の `importStamperKey` が受け付けるのは **ちょうど 64 hex** か
@@ -254,7 +254,7 @@ turnkey wallets accounts list --wallet "Toban Discord Bot Main" \
   -k "$TK_ADMIN_KEY" --organization "$TK_ORG" | jq -r '.accounts[] | "\(.address)\t\(.path)"'
 ```
 
-- 出てきたアドレスを `wrangler.toml` の該当環境の `TURNKEY_BOT_SIGNER_ADDRESS` に入れます（var）。
+- 出てきたアドレスを `cloudflare.config.ts` の該当 mode の `TURNKEY_BOT_SIGNER_ADDRESS` に入れます（var）。
 - **`turnkey wallets export` は実行しないでください。** 秘密鍵を TEE の外に出す意味がありません。
   鍵を替えるときは [`key-rotation.md`](./key-rotation.md) の手順で入れ替えます。
 - このアドレスは自分でガス代を払います。デプロイ先チェーンで残高を持たせてください
@@ -338,7 +338,7 @@ ABI を org にアップロードすると `eth.tx.contract_call_args['<引数�
 
 ## 7. Worker secrets
 
-secret は **Worker 名ごと**にスコープされるので、環境ごとに投入します（`--env` 無し = Sepolia）。
+secret は **Worker 名ごと**にスコープされるので、環境ごとに `--worker` で Worker 名を指定して投入します（`toban-<pkg>` = Sepolia、`toban-<pkg>-base` = Base）。
 **secret は投入即反映で、再デプロイ不要**です。
 
 **discord-bot**: `DISCORD_APP_ID` / `DISCORD_PUBLIC_KEY` / `DISCORD_BOT_TOKEN` /
@@ -355,7 +355,8 @@ secret は **Worker 名ごと**にスコープされるので、環境ごとに�
 改行が混ざると壊れるので、プロンプトに貼らず `printf` かファイルリダイレクトで流し込みます:
 
 ```bash
-printf '%s' "$VALUE" | pnpm --filter @toban/discord-bot exec wrangler secret put NAME --env base
+printf '%s' "$VALUE" | pnpm --filter @toban/discord-bot exec cf workers secrets update NAME --worker toban-discord-bot-base --type secret_text
+pnpm --filter @toban/discord-bot exec cf workers secrets list --worker toban-discord-bot-base   # 入れ先の確認
 ```
 
 ---
@@ -386,8 +387,8 @@ head -1 verifier.key.pem verifier.pub.pem   # 冒頭行を必ず目視確認
 投入（PEM は複数行なのでファイルリダイレクトで）:
 
 ```bash
-pnpm --filter @toban/discord-bot exec wrangler secret put VERIFIER_PRIVATE_KEY --env base < verifier.key.pem
-pnpm --filter @toban/identity    exec wrangler secret put DISCORD_BOT_VERIFIER_PUBLIC_KEY --env base < verifier.pub.pem
+pnpm --filter @toban/discord-bot exec cf workers secrets update VERIFIER_PRIVATE_KEY --worker toban-discord-bot-base --type secret_text < verifier.key.pem
+pnpm --filter @toban/identity    exec cf workers secrets update DISCORD_BOT_VERIFIER_PUBLIC_KEY --worker toban-identity-base --type secret_text < verifier.pub.pem
 
 rm -f verifier.key.pem verifier.pub.pem     # 投入後はローカルから削除
 ```
@@ -408,13 +409,13 @@ turnkey request --path /public/v1/query/get_organization \
   | jq '.organizationData.rootQuorum'
 
 # 3. Worker のログを見ながら Discord で実行
-pnpm --filter @toban/discord-bot exec wrangler tail --env base --format pretty
+pnpm --filter @toban/discord-bot exec cf observability tail --worker toban-discord-bot-base | jq .
 #    /balance      → identity 解決 + on-chain read（Turnkey を触らない＝Workers 設定の切り分け）
 #    /thx          → Turnkey → 署名 → broadcast の全経路
 #    /quest submit → もう 1 本のセレクタ
 ```
 
-ポリシー拒否は `403 ... No policies evaluated to outcome: Allow` として `wrangler tail` に出ます。
+ポリシー拒否は `403 ... No policies evaluated to outcome: Allow` として `cf observability tail` に出ます。
 条件式でハマったら `chain_id` + `value` だけの最小ポリシーから始めて、セレクタを足していくと
 どの項が落としているか切り分けられます。
 

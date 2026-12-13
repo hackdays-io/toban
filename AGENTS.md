@@ -16,6 +16,7 @@ Rules that must hold are enforced by hooks/scripts, not just by this text. When 
 | Same `scripts/verify.sh` on every PR, and `--all` on every push to `main` | GitHub Actions `check.yml` |
 | Every `TODO`/`FIXME` names its issue (`TODO(#123)`) | `scripts/check-todos.mjs`, run by `scripts/verify.sh` |
 | Every workspace package is registered (AGENTS.md, CLAUDE.md, root alias, a check script, listed below) | `scripts/verify.sh` structure check |
+| Cloudflare goes through the `cf` CLI: no `wrangler.*` config, no package script calling `wrangler` | `scripts/verify.sh` structure check |
 | Contract tests / frontend build | GitHub Actions `test-contract.yml` / `build-frontend.yml` |
 
 ### 1. Start in a worktree
@@ -124,7 +125,8 @@ order-dependent and quietly break each other — read it before touching a deplo
 - Contract change → **always** `pnpm contract sync:abis`. A stale `pkgs/frontend/abi/bigbang.ts` changes `Executed`'s topic0 and silently breaks *all* workspace creation. (`verify.sh` warns when contract sources change without `pkgs/frontend/abi/`.)
 - Subgraph must be deployed **before** `pnpm frontend codegen` (gql types come from the live schema).
 - Cloudflare: **identity Worker before discord-bot** (service binding, else Cloudflare error 10143).
-- Sepolia = wrangler *top-level* config; Base = `--env base`. **Both live in the same Cloudflare account**, separated by worker name and D1 — not by account.
+- **All Cloudflare work goes through the `cf` CLI** (deploy, dev, secrets, D1, logs) — not wrangler, not the dashboard. Worker config is `cloudflare.config.ts`; wrangler stays only as cf's bundler. `cf d1` takes database **IDs**, not names. Find a command with `cf cli search "<task>"`.
+- Sepolia = no `--mode` (default); Base = `--mode base`. **Both live in the same Cloudflare account**, separated by worker name (`toban-<pkg>` / `toban-<pkg>-base`) and D1 — not by account. Secrets target a Worker by name: `cf workers secrets update <NAME> --worker toban-<pkg>[-base]`.
 - `pnpm --filter <pkg> deploy` collides with pnpm's builtin — use `deploy:sepolia` / `deploy:base`.
 - Turnkey's `policy.json` is **not** auto-applied; new bot-signed selectors need a manual policy update. All Turnkey ops go through the `turnkey` CLI (`./turnkey/apply-policy.sh <base|sepolia>`), not the dashboard.
 

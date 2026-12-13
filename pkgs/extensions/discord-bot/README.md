@@ -22,8 +22,8 @@ admin が /toban-link <workspace-url>      →  guild ↔ workspace を bind
 ### 0. 事前準備 (一度きり)
 
 - **Workspace が存在する**。bot は既存の Toban workspace を指す必要があるので、誰かが `pnpm contract bigbang` を (or frontend から) 実行済みで、`BigBang.Executed` event が出て Toban subgraph が `Workspace` エンティティ (`thanksToken` フィールド付き) として index していること。
-- **bot Worker がデプロイ済み**。`pnpm --filter @toban/discord-bot deploy:sepolia`（本番は `deploy:base`）を実行し、Cloudflare で secret がセット済みであること (Turnkey 側は [`docs/turnkey-setup.md`](docs/turnkey-setup.md) と [`docs/key-rotation.md`](docs/key-rotation.md)、必要な `[vars]` と `# secrets:` は `wrangler.toml` を参照)。
-- **identity Worker がデプロイされていて、`IDENTITY` という名前の service binding で到達可能**であること (`wrangler.toml` 参照)。同一アカウントの Workers 同士は workers.dev 経由で fetch できない (Cloudflare error 1042)。service binding が唯一の正規経路。
+- **bot Worker がデプロイ済み**。`pnpm --filter @toban/discord-bot deploy:sepolia`（本番は `deploy:base`）を実行し、Cloudflare で secret がセット済みであること (Turnkey 側は [`docs/turnkey-setup.md`](docs/turnkey-setup.md) と [`docs/key-rotation.md`](docs/key-rotation.md)、必要な var と secret 一覧は `cloudflare.config.ts` を参照)。
+- **identity Worker がデプロイされていて、`IDENTITY` という名前の service binding で到達可能**であること (`cloudflare.config.ts` 参照)。同一アカウントの Workers 同士は workers.dev 経由で fetch できない (Cloudflare error 1042)。service binding が唯一の正規経路。
 - **Discord application が developer portal で登録済み**:
   - `Interactions Endpoint URL` → `https://<bot-worker>/discord/interactions`
   - `OAuth2 Redirects` → `https://<bot-worker>/api/install/callback`
@@ -185,11 +185,11 @@ test/                       Vitest unit tests (network なし、chain なし)
 ## コマンド
 
 ```
-pnpm --filter @toban/discord-bot dev               # wrangler dev (local)
+pnpm --filter @toban/discord-bot dev               # cf dev (local, .dev.vars を読む)
 pnpm --filter @toban/discord-bot test              # vitest run
 pnpm --filter @toban/discord-bot typecheck         # tsc --noEmit
-pnpm --filter @toban/discord-bot deploy:sepolia    # → toban-discord-bot       (top-level 設定)
-pnpm --filter @toban/discord-bot deploy:base       # → toban-discord-bot-base  (--env base)
+pnpm --filter @toban/discord-bot deploy:sepolia    # → toban-discord-bot       (--mode 無し)
+pnpm --filter @toban/discord-bot deploy:base       # → toban-discord-bot-base  (--mode base)
 pnpm --filter @toban/discord-bot deploy:dry:sepolia
 pnpm --filter @toban/discord-bot deploy:dry:base
 pnpm --filter @toban/discord-bot register-commands <guild>
@@ -206,10 +206,10 @@ end-to-end のデプロイは 3 つの外部サービス (Cloudflare、Turnkey�
 
 ### Step 1 — Cloudflare 前準備
 
-identity 側と同じ。すでに `wrangler login` 済みなら何もしなくて OK:
+identity 側と同じ。すでに `cf auth login` 済みなら何もしなくて OK（wrangler のログインは引き継がれません）:
 
 ```bash
-pnpm --filter @toban/discord-bot exec wrangler whoami
+pnpm --filter @toban/discord-bot exec cf auth whoami
 ```
 
 ### Step 2 — Turnkey: signing key + API stamper + policy
@@ -221,14 +221,14 @@ Turnkey は bot の Ethereum 署名鍵を TEE 内に保持します。Worker は
 
 ```bash
 brew install tkhq/tap/turnkey
-export TK_ORG=<organization-id>          # wrangler.toml の TURNKEY_ORGANIZATION_ID と同じ値
+export TK_ORG=<organization-id>          # cloudflare.config.ts の TURNKEY_ORGANIZATION_ID と同じ値
 export TK_ADMIN_KEY=toban-turnkey-admin  # root user に紐づく管理用 API キー
 
 # 1. 署名ウォレット（bot が from として署名するアドレス）
 turnkey wallets create --name "Toban Discord Bot Main" -k "$TK_ADMIN_KEY" --organization "$TK_ORG"
 turnkey wallets accounts create --wallet "Toban Discord Bot Main" \
   --address-format ADDRESS_FORMAT_ETHEREUM -k "$TK_ADMIN_KEY" --organization "$TK_ORG"
-#    → 出たアドレスを wrangler.toml の TURNKEY_BOT_SIGNER_ADDRESS へ。ネイティブガスを入金。
+#    → 出たアドレスを cloudflare.config.ts の TURNKEY_BOT_SIGNER_ADDRESS へ。ネイティブガスを入金。
 
 # 2. stamper の鍵ペア（形式変換は不要 — 圧縮 66hex と <64hex>:p256 がそのまま出る）
 turnkey generate api-key --organization "$TK_ORG" --key-name toban-discord-bot-base
@@ -255,7 +255,7 @@ turnkey generate api-key --organization "$TK_ORG" --key-name toban-discord-bot-b
    ```
    https://toban-discord-bot.<account>.workers.dev/api/install/callback
    ```
-   `wrangler.toml` の `BOT_WORKER_URL` と完全一致 (末尾スラッシュ無し) させてください。まだ deploy 前でも登録だけはできます。Discord は OAuth が走るまで URL を検証しません。
+   `cloudflare.config.ts` の `BOT_WORKER_URL` と完全一致 (末尾スラッシュ無し) させてください。まだ deploy 前でも登録だけはできます。Discord は OAuth が走るまで URL を検証しません。
 5. **Interactions Endpoint URL** — **Step 5 (secret 投入) の後に設定**してください。secret が入っていないと Worker が Discord の検証 ping に署名を返せず、URL 登録が失敗します。URL は `https://toban-discord-bot.<account>.workers.dev/discord/interactions`。
 
 ### Step 4 — その他の周辺値
@@ -267,7 +267,7 @@ turnkey generate api-key --organization "$TK_ORG" --key-name toban-discord-bot-b
 - `VERIFIER_PRIVATE_KEY` — [identity Step 4](../identity/README.md#step-4--verifier-keypair-を生成-bot-と対称) で生成した keypair の秘密鍵側。identity に投入した公開鍵と必ずペアになっていること。同じ wizard / 呼び出しで生成した ES256 P-256 のペアは保証されてマッチします。
 - `MAINNET_RPC_URL` — `/thx` の ENS 解決用 Ethereum mainnet RPC。free tier の Alchemy / Infura 推奨。公開 RPC の一部は ENSIP-10 呼び出しを拒否します。
 - `RPC_URL` + `CHAIN_ID` — bot が tx を打つ chain。staging は Sepolia (`11155111`)、production は Base (`8453`)。
-- `GOLDSKY_GRAPHQL_ENDPOINT`, `HATS_GRAPHQL_ENDPOINT` — 対象 chain の subgraph URL。Sepolia 値は `wrangler.toml` に書いてあるので、Base mainnet に上げるときは production subgraph URL に差し替えてください (repo-root の `README.md` の deployment targets セクション参照)。
+- `GOLDSKY_GRAPHQL_ENDPOINT`, `HATS_GRAPHQL_ENDPOINT` — 対象 chain の subgraph URL。値は `cloudflare.config.ts` の mode ごとに書いてあります（Base の `HATS_GRAPHQL_ENDPOINT` は secret なので Base の `env` には書きません）。subgraph を上げ替えたら該当 mode の URL を差し替えてください (repo-root の `README.md` の deployment targets セクション参照)。
 - `IDENTITY_WORKER_URL` — identity Worker の公開 URL。production では documentation 用のみ (実通信は service binding 経由) ですが、念のため identity の deploy URL を入れておくと整合性が取れます。
 
 ### Step 5 — secret を投入する
@@ -276,58 +276,77 @@ turnkey generate api-key --organization "$TK_ORG" --key-name toban-discord-bot-b
 [`DEPLOYMENT.md` §6-2](../../../DEPLOYMENT.md#6-2-secret-一覧) が正**です。ここで二重に列挙すると
 片方が古くなるので載せません。以下は投入方法だけ。
 
-`--env` 無しが Sepolia、`--env base` が Base です。改行が混ざると壊れるので、プロンプトに
+入れ先は **Worker 名**で決まります（`--worker toban-discord-bot` が Sepolia、`--worker toban-discord-bot-base` が Base）。
+secret は既存の Worker に付くものなので、**Step 7 のデプロイ後に**実行してください
+（[`DEPLOYMENT.md` §6-3](../../../DEPLOYMENT.md#6-3-secret-の投入)）。改行が混ざると壊れるので、プロンプトに
 貼らず `printf` かファイルリダイレクトで流し込みます。
 
 ```bash
 cd pkgs/extensions/discord-bot
+W=toban-discord-bot   # Base は toban-discord-bot-base
 
 # 1 行の値（Discord 系、Turnkey stamper、共有シークレット、RPC_URL など）
-printf '%s' "<VALUE>" | pnpm exec wrangler secret put DISCORD_BOT_TOKEN
+printf '%s' "<VALUE>" | pnpm exec cf workers secrets update DISCORD_BOT_TOKEN --worker $W --type secret_text
 
 # Turnkey stamper は .private の `:p256` を落として投入する
 K=~/.config/turnkey/keys/<stamper-key-name>
-printf '%s' "$(cat $K.public)"          | pnpm exec wrangler secret put TURNKEY_API_PUBLIC_KEY
-printf '%s' "$(cut -d: -f1 $K.private)" | pnpm exec wrangler secret put TURNKEY_API_PRIVATE_KEY
+printf '%s' "$(cat $K.public)"          | pnpm exec cf workers secrets update TURNKEY_API_PUBLIC_KEY --worker $W --type secret_text
+printf '%s' "$(cut -d: -f1 $K.private)" | pnpm exec cf workers secrets update TURNKEY_API_PRIVATE_KEY --worker $W --type secret_text
 
 # 複数行の PEM（verifier 秘密鍵）
-pnpm exec wrangler secret put VERIFIER_PRIVATE_KEY < verifier.key.pem
+pnpm exec cf workers secrets update VERIFIER_PRIVATE_KEY --worker $W --type secret_text < verifier.key.pem
 
 # 自分で生成する値
-openssl rand -hex 32 | pnpm exec wrangler secret put INSTALL_STATE_SECRET
+openssl rand -hex 32 | pnpm exec cf workers secrets update INSTALL_STATE_SECRET --worker $W --type secret_text
 ```
 
 `LOOKUP_READ_SECRET` と `PLATFORM_LINK_WRITE_SECRET` は
 **identity Worker と同じ値**にしてください（ずれると `/balance` などが 401 になります）。
 
-投入済みの名前は `pnpm exec wrangler secret list [--env base]` で確認できます（値は見えません）。
+投入済みの名前は `pnpm exec cf workers secrets list --worker $W` で確認できます（値は見えません）。
 
-### Step 6 — `wrangler.toml` の var を埋める
+### Step 6 — `cloudflare.config.ts` の var を埋める
 
-`pkgs/extensions/discord-bot/wrangler.toml` を開いて:
+`pkgs/extensions/discord-bot/cloudflare.config.ts` を開いて、対象 mode（Sepolia は `case undefined: case "sepolia":`、
+Base は `case "base":`）の `env` を埋めます。mode 同士は何も継承しないので、各 mode にすべて書きます。
 
 ここに入るのは**公開してよい値だけ**です。鍵を含む値は Step 5 の secret 側にあります。
+secret と同じ名前を `bindings.text()` に書くと、deploy 時に var が secret を上書きします。
 
-```toml
-[vars]
-GOLDSKY_GRAPHQL_ENDPOINT   = "https://.../toban-<chain>/<version>/gn"
-HATS_GRAPHQL_ENDPOINT      = "https://.../hats-v1-sepolia/<version>/gn"  # Base では secret
-TOBAN_FRONTEND_URL         = "https://toban.xyz"     # dev は http://localhost:5173
-CHAIN_ID                   = "8453"                  # Sepolia なら 11155111
-MAINNET_RPC_URL            = "https://eth-mainnet.g.alchemy.com/v2/<key>"
-TURNKEY_API_BASE_URL       = "https://api.turnkey.com"
-TURNKEY_ORGANIZATION_ID    = "<UUID from Turnkey>"
-TURNKEY_BOT_SIGNER_ADDRESS = "0x..."                 # Turnkey signing wallet の address
-IDENTITY_WORKER_URL        = "https://toban-identity.<account>.workers.dev"
-BOT_WORKER_URL             = "https://toban-discord-bot.<account>.workers.dev"
-
-[[d1_databases]]
-database_id = "<identity の D1 と同じ ID>"
-
-[[services]]
-binding = "IDENTITY"
-service = "toban-identity"     # identity の wrangler.toml の `name =` と一致させる
+```ts
+// Sepolia mode の env（抜粋）
+env: {
+  DB: bindings.d1({
+    name: "toban-identity",
+    id: "6332ba44-8dfe-44c5-8baa-356763b4c7bf", // identity の D1 と同じ ID
+  }),
+  IDENTITY: bindings.worker({ worker: "toban-identity" }), // identity の worker.name と一致させる
+  GOLDSKY_GRAPHQL_ENDPOINT: bindings.text(
+    "https://api.goldsky.com/api/public/project_cm5nv64onnxxz01wf8smdgk1e/subgraphs/toban-sepolia/1.0.3/gn",
+  ),
+  HATS_GRAPHQL_ENDPOINT: bindings.text( // Base では secret なので Base の env には書かない
+    "https://api.goldsky.com/api/public/project_cm5nv64onnxxz01wf8smdgk1e/subgraphs/hats-v1-sepolia/1.0.0/gn",
+  ),
+  TOBAN_FRONTEND_URL: bindings.text("http://localhost:5173"), // Base は https://toban.xyz
+  BOT_WORKER_URL: bindings.text(
+    "https://toban-discord-bot.kawabeyuki23.workers.dev",
+  ),
+  CHAIN_ID: bindings.text("11155111"), // Base は 8453
+  MAINNET_RPC_URL: bindings.text("https://rpc.ankr.com/eth"),
+  TURNKEY_API_BASE_URL: bindings.text("https://api.turnkey.com"),
+  TURNKEY_ORGANIZATION_ID: bindings.text(
+    "24cfae8c-aae0-4341-8492-295057f66bac",
+  ),
+  TURNKEY_BOT_SIGNER_ADDRESS: bindings.text( // Turnkey signing wallet の address
+    "0xae4E13De7C14Dff7ff296De69cADf3A7F5208461",
+  ),
+  IDENTITY_WORKER_URL: bindings.text(
+    "https://toban-identity.kawabeyuki23.workers.dev",
+  ),
+},
 ```
+
+実際に降りてくる値は `pnpm discord-bot deploy:dry:<sepolia|base>` の bindings 表で確認できます。
 
 ### Step 7 — デプロイ
 
@@ -339,7 +358,7 @@ pnpm --filter @toban/discord-bot deploy:sepolia   # 本番は deploy:base
 > **identity Worker を先にデプロイしてください**（service binding）。詳細は
 > [`../README.md`](../README.md)。
 
-出力に worker URL (`https://toban-discord-bot.<account>.workers.dev`) が出ます。`wrangler.toml` の `BOT_WORKER_URL` と一致しているか確認してください (一致しないと Discord OAuth redirect で蹴られます)。
+出力に worker URL (`https://toban-discord-bot.<account>.workers.dev`) が出ます。`cloudflare.config.ts` の `BOT_WORKER_URL` と一致しているか確認してください (一致しないと Discord OAuth redirect で蹴られます)。
 
 ### Step 8 — Discord に Interactions Endpoint URL を設定
 
@@ -392,8 +411,8 @@ curl -i https://toban-discord-bot.<account>.workers.dev/anything
 #         /api/install/callback だけ)
 
 # identity 側の binding が見える
-pnpm --filter @toban/identity exec wrangler d1 execute toban-identity --remote \
-  --command="SELECT provider, account_id, wallet FROM identities LIMIT 5"
+pnpm --filter @toban/identity exec cf d1 query <D1-ID> \
+  --sql="SELECT provider, account_id, wallet FROM identities LIMIT 5"
 
 # bot signer にガスがある
 cast balance <TURNKEY_BOT_SIGNER_ADDRESS> --rpc-url <RPC_URL>
@@ -411,7 +430,7 @@ cast balance <TURNKEY_BOT_SIGNER_ADDRESS> --rpc-url <RPC_URL>
 ## ランタイム制約
 
 - Node ではなく Workers ランタイム。`crypto.subtle` (WebCrypto) を使い、Node 専用モジュールは避ける。許可された依存: `viem` / `jose` / `discord-api-types` (types only)。
-- `crypto.subtle.{importKey, verify}` での Ed25519 サポートには新しい compatibility date が必要 — `wrangler.toml` は `2026-01-01` を設定済み。
+- `crypto.subtle.{importKey, verify}` での Ed25519 サポートには新しい compatibility date が必要 — `cloudflare.config.ts` の `compatibilityDate` は `2026-01-01` を設定済み。
 - `nodejs_compat` は `Buffer` などのために有効化済み。使用は最小限に。
 
 ## 変更時の注意

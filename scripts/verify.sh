@@ -83,6 +83,13 @@ while IFS=$'\t' read -r dir name scripts; do
   [ -n "$scripts" ] || STRUCT_ERRORS+=("$dir: defines none of the scripts verify / typecheck / test, so nothing verifies it")
   grep -qF "\`$dir/AGENTS.md\`" AGENTS.md || grep -qF "\`$(dirname "$dir")/*/AGENTS.md\`" AGENTS.md \
     || STRUCT_ERRORS+=("$dir: not listed under 'Per-package guides' in the root AGENTS.md")
+  # Cloudflare goes through the cf CLI (AGENTS.md > Deployment targets): cf
+  # ignores wrangler config, so a stray one silently diverges from what deploys.
+  for f in "$dir"/wrangler.toml "$dir"/wrangler.json "$dir"/wrangler.jsonc; do
+    [ -f "$f" ] && STRUCT_ERRORS+=("$f: Cloudflare config belongs in cloudflare.config.ts (cf CLI); cf does not read wrangler config")
+  done
+  node -e 'process.exit(Object.values(require(process.argv[1]).scripts || {}).some((s) => /(^|[\s;&|("\x27])wrangler(@\S*)?(["\x27\s]|$)/.test(s)) ? 1 : 0)' "./$dir/package.json" \
+    || STRUCT_ERRORS+=("$dir/package.json: a script calls wrangler directly; use the cf CLI")
 done <<<"$ALL_PKGS"
 
 # --- 1. Biome ----------------------------------------------------------------

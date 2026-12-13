@@ -1,13 +1,13 @@
 /**
  * Worker bindings: Cloudflare Workers env shape.
  *
- * Whether a field is a Workers Secret or a `[vars]` entry is NOT inferable
+ * Whether a field is a Workers Secret or a plain var (`bindings.text()`) is NOT inferable
  * from its name: `RPC_URL` embeds an Alchemy key and `HATS_GRAPHQL_ENDPOINT`
  * embeds a Graph key on Base, so both are Secrets despite the plain names.
- * The authoritative split is the secrets comment at the bottom of
- * `wrangler.toml` and the table in `DEPLOYMENT.md` §6-2. A value that lives
- * in `[vars]` **overrides** a Secret of the same name at deploy time, so
- * never list a Secret's name in a `vars` block.
+ * The authoritative split is the secrets list in the header of
+ * `cloudflare.config.ts` and the table in `DEPLOYMENT.md` §6-2. A plain var
+ * **overrides** a Secret of the same name at deploy time, so never declare a
+ * Secret's name in a mode's `env`.
  *
  * NOTE: This Worker holds NO Ethereum private key. The bot's signing key
  * lives in Turnkey's TEE; the Worker only holds the Turnkey API stamper

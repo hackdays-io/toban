@@ -145,12 +145,12 @@ test/                       Vitest unit tests (no network, no chain)
 ## Commands
 
 ```
-pnpm --filter @toban/discord-bot dev                # wrangler dev
+pnpm --filter @toban/discord-bot dev                # cf dev
 pnpm --filter @toban/discord-bot test               # vitest run
 pnpm --filter @toban/discord-bot typecheck          # tsc --noEmit
-pnpm --filter @toban/discord-bot deploy:dry:sepolia # dry-run (top-level config)
-pnpm --filter @toban/discord-bot deploy:sepolia     # → toban-discord-bot       (top-level)
-pnpm --filter @toban/discord-bot deploy:base        # → toban-discord-bot-base  (--env base)
+pnpm --filter @toban/discord-bot deploy:dry:sepolia # cf deploy --dry-run
+pnpm --filter @toban/discord-bot deploy:sepolia     # → toban-discord-bot       (no --mode)
+pnpm --filter @toban/discord-bot deploy:base        # → toban-discord-bot-base  (--mode base)
 ```
 
 `mint-mcp-token` used to live here; it moved to `pnpm mcp mint-mcp-token` along
@@ -158,8 +158,9 @@ with the rest of the MCP token machinery (`docs/mcp-extraction.md` §8).
 
 **Deploying**: read `DEPLOYMENT.md` (repo root) first. Non-obvious constraints:
 
-- **Sepolia is the wrangler top-level config** (worker `toban-discord-bot`); only Base is a named
-  env. There is no `[env.sepolia]`.
+- **Cloudflare is operated with the `cf` CLI only** (root `AGENTS.md`). Config is
+  `cloudflare.config.ts`; **Sepolia is the default mode** (worker `toban-discord-bot`) and Base is
+  `--mode base`. Any other mode throws. Modes inherit nothing from each other.
 - **Both envs live in the same Cloudflare account**, separated by worker name and by D1
   (`toban-identity` / `toban-identity-base`) — not by account. The D1s are separate because
   `platform_links` maps guild → treeId, and a treeId only exists on one chain.
@@ -181,7 +182,7 @@ with the rest of the MCP token machinery (`docs/mcp-extraction.md` §8).
   - `discord-api-types` (types only)
 - We rely on Ed25519 in `crypto.subtle.{importKey, verify}`; this requires
   a reasonably recent compatibility date (`2026-01-01` set in
-  `wrangler.toml`). Older dates may need a polyfill.
+  `cloudflare.config.ts`). Older dates may need a polyfill.
 - `nodejs_compat` is enabled for `Buffer` and the like; keep its use to
   a minimum.
 

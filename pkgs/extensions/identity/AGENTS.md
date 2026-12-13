@@ -22,7 +22,7 @@ The proof model is:
 
 ## Runtime
 
-Cloudflare Workers (no Node-only APIs), and this package **is a deployed Worker of its own** — `src/worker.ts` is the `main` in `wrangler.toml`, and it owns the routing. (It started as a library of mountable handlers; `handlers/*` still export pure `Request → Promise<Response>` functions, and `src/index.ts` re-exports them, but the deployed entry point is `worker.ts`.) Persistence is the `DB` D1 binding.
+Cloudflare Workers (no Node-only APIs), and this package **is a deployed Worker of its own** — `src/worker.ts` is the `entrypoint` in `cloudflare.config.ts`, and it owns the routing. (It started as a library of mountable handlers; `handlers/*` still export pure `Request → Promise<Response>` functions, and `src/index.ts` re-exports them, but the deployed entry point is `worker.ts`.) Persistence is the `DB` D1 binding.
 
 Routes served by `worker.ts`: `POST /api/connect`, `GET /api/lookup`, `GET|POST /api/lookup/by-wallet`, `GET`/`POST /api/platform-link`, `POST /api/platform-link/notify-channel`, `POST /api/install-state/claim-jti`, `GET /health`.
 
@@ -187,15 +187,16 @@ Tests live under `src/__tests__/`. They sign real ES256 JWTs and EIP-712 payload
 Read `DEPLOYMENT.md` (repo root) — the full, order-dependent runbook.
 
 ```
-pnpm --filter @toban/identity deploy:sepolia          # → toban-identity       (wrangler top-level)
-pnpm --filter @toban/identity deploy:base             # → toban-identity-base  (--env base)
+pnpm --filter @toban/identity deploy:sepolia          # → toban-identity       (cf deploy, no --mode)
+pnpm --filter @toban/identity deploy:base             # → toban-identity-base  (cf deploy --mode base)
 pnpm --filter @toban/identity db:migrate:remote:base  # first deploy to an env only
 ```
 
 - **Deploy this worker BEFORE `@toban/discord-bot`.** The bot service-binds to it *by name*;
   deploying the bot against a missing identity worker fails with Cloudflare error 10143.
-- **Sepolia is the wrangler top-level config** (worker `toban-identity`); only Base is a named env.
-  There is no `[env.sepolia]`.
+- **Cloudflare is operated with the `cf` CLI only** (root `AGENTS.md`). Config is
+  `cloudflare.config.ts`; **Sepolia is the default mode** (worker `toban-identity`) and Base is
+  `--mode base`. Any other mode throws. `cf d1` commands take the D1 **id**, not its name.
 - **Both envs live in the same Cloudflare account**, separated by worker name (`toban-identity` /
   `toban-identity-base`) and by D1 — not by account. The D1s are separate because `platform_links`
   maps guild → treeId, and a treeId only exists on one chain.

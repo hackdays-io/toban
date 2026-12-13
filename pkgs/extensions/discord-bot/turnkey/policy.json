@@ -20,7 +20,7 @@
     "cannot authorise a Sepolia signature and vice versa.",
     "",
     "`organizationId` below is an identifier, not a credential; the same value",
-    "is already in wrangler.toml's [vars]. Override it with $TK_ORG if you are",
+    "is already in cloudflare.config.ts's vars. Override it with $TK_ORG if you are",
     "applying these policies to a different organization."
   ],
   "organizationId": "24cfae8c-aae0-4341-8492-295057f66bac",

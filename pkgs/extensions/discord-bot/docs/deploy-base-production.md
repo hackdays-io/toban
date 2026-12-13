@@ -7,10 +7,10 @@
 > **全レイヤーを通した手順は [`DEPLOYMENT.md`](../../../../DEPLOYMENT.md)（リポジトリ
 > ルート）を先に読んでください。** このドキュメントはその「つまづきポイント集」です。
 
-環境は **Sepolia = `wrangler.toml` の top-level 設定**（worker `toban-discord-bot`）、
-**Base = `[env.base]`**（worker `toban-discord-bot-base`）で分離されています。本番は必ず
-`deploy:base`（`--env base`）で操作してください。`[env.sepolia]` は存在しません
-（top-level と重複するため削除済み）。
+環境は **Sepolia = `cloudflare.config.ts` の `--mode` 無し**（worker `toban-discord-bot`）、
+**Base = `--mode base`**（worker `toban-discord-bot-base`）で分離されています。本番は必ず
+`deploy:base`（`--mode base`）で操作してください。それ以外の mode は
+`cloudflare.config.ts` が throw します。
 
 Sepolia と Base は **同一 Cloudflare アカウント**にあり、**worker 名と D1 で分離**されています
 （`toban-discord-bot` / `toban-discord-bot-base`、`toban-identity` / `toban-identity-base`）。
@@ -37,7 +37,7 @@ bot は identity に service binding で依存するため **identity を先に*
 | Base Hats subgraph id | `FWeAqrp36QYqv9gDWLwr7em8vtvPnPrmRRQgnBb6QbBs` |
 | ENS 解決 (`MAINNET_RPC_URL`) | Ethereum mainnet RPC（Ankr 等） |
 
-### secret として入れるもの（`wrangler secret put <NAME> --env base`）
+### secret として入れるもの（`cf workers secrets update <NAME> --worker toban-<pkg>-base --type secret_text`）
 
 bot: `DISCORD_APP_ID` / `DISCORD_PUBLIC_KEY` / `DISCORD_BOT_TOKEN` /
 `DISCORD_CLIENT_SECRET` / `TURNKEY_API_PUBLIC_KEY` / `TURNKEY_API_PRIVATE_KEY` /
@@ -53,13 +53,13 @@ frontend: `.env.base` に `VITE_IDENTITY_WORKER_URL`（identity Worker の URL�
 
 ## つまづきポイント集（症状 → 原因 → 対処）
 
-### 1. secret にしたい値を `[vars]` に置くと効かない
-**原因:** 同名のものが `[vars]`（平文）にあると、`wrangler deploy` 時に var が
+### 1. secret にしたい値を var（`bindings.text()`）に置くと効かない
+**原因:** 同名のものが var（平文）にあると、`cf deploy` 時に var が
 secret を**上書き**する。
 **対処:** secret 化する名前（`RPC_URL` / `HATS_GRAPHQL_ENDPOINT` など）は、その
-環境の `vars` ブロックから**完全に削除**してから `wrangler secret put`。
-top-level `[vars]` は named environment に**継承されない**（`wrangler deploy
---dry-run --env base` の `Vars:` 出力で実際に降りてくる値を確認できる）。
+mode の `env` から**完全に削除**してから `cf workers secrets update`。
+mode 同士は何も**継承しない**（`cf deploy --dry-run --mode base` の bindings 表で
+実際に降りてくる値を確認できる）。
 
 ### 2. Discord slash コマンド登録が `403 / 50001 Missing Access`
 **原因:** bot がそのギルドに `applications.commands` スコープで入っていない。
@@ -102,7 +102,7 @@ cat ~/.config/turnkey/keys/toban-discord-bot-base.public   # 66hex, 03… 改行
   「ちょうど64hex」か PKCS#8 しか受けないので、`:p256` を**除いて**投入:
   ```bash
   printf '%s' "$(cut -d: -f1 ~/.config/turnkey/keys/<name>.private)" \
-    | pnpm --filter @toban/discord-bot exec wrangler secret put TURNKEY_API_PRIVATE_KEY --env base
+    | pnpm --filter @toban/discord-bot exec cf workers secrets update TURNKEY_API_PRIVATE_KEY --worker toban-discord-bot-base --type secret_text
   ```
 - `.public`（66hex）は `TURNKEY_API_PUBLIC_KEY` にそのまま。
 - 投入したら **stamper の秘密鍵はローカルから消す**（CLI 運用に要るのは管理用キーだけ）。
@@ -116,7 +116,7 @@ mintFrom 限定が効かない。
 ### 7. `/balance` で `401 unauthorized`
 **原因:** `LOOKUP_READ_SECRET` / `PLATFORM_LINK_WRITE_SECRET` が bot と identity で
 **不一致または未設定**（bot が `x-toban-lookup-secret` で送り、identity が照合）。
-**対処:** 値を1回生成して**両 Worker に同じ値**を `--env base` で投入。
+**対処:** 値を1回生成して**両 Worker に同じ値**を（`--worker toban-identity-base` と `--worker toban-discord-bot-base` に）投入。
 
 ### 8. Hats subgraph: `deployment ... does not exist`
 **原因:** Base の Hats Studio エンドポイントは**廃止**。
@@ -125,7 +125,7 @@ mintFrom 限定が効かない。
 
 ### 9. Hats subgraph: `auth error: API key not found`
 **原因:** Gateway URL の API キーが無効/プレースホルダ残り/空白混入。
-**対処:** `curl` で URL 単体を疎通確認してから `wrangler secret put`（`printf '%s'`
+**対処:** `curl` で URL 単体を疎通確認してから `cf workers secrets update`（`printf '%s'`
 で改行を入れない）。
 
 ### 10. Hats subgraph: `auth error: domain not authorized by user`
@@ -140,7 +140,7 @@ Domains を空**にする（任意で Authorized Subgraphs を Hats に限定）
 1. `GOLDSKY_GRAPHQL_ENDPOINT` が **toban-sepolia** を指していた（チェーン取り違え）。
 2. ワークスペース作成直後で subgraph が未インデックス。
 **対処:** live の `GOLDSKY_GRAPHQL_ENDPOINT` が **toban-base** か確認（ダッシュボード
-or `deploy:base` の `Vars:` 出力）。subgraph を直接 `curl` して
+or `deploy:dry:base` の bindings 表）。subgraph を直接 `curl` して
 `workspace(id:"<treeId>"){ thanksToken { id } }` が返るか確認。
 
 ### 12. `/thx` が無言（エラーメッセージすら返らない）
@@ -148,7 +148,7 @@ or `deploy:base` の `Vars:` 出力）。subgraph を直接 `curl` して
 verbose な viem/Turnkey エラーをそのまま本文に入れると即超過する。
 **対処:** `sendFollowup` は2000字に切り詰め済み。`executeThx` の mintFrom catch は
 全文を `console.error`（Workers Logs）に出し、Discord には viem の `shortMessage`
-だけ返すよう修正済み。**`wrangler tail --env base` で実エラーを確認**するのが基本。
+だけ返すよう修正済み。**`cf observability tail --worker toban-discord-bot-base` で実エラーを確認**するのが基本。
 
 ### 13. Turnkey policy `403 ... No policies evaluated to outcome: Allow`
 原因は 3 つのどれかです。
@@ -190,9 +190,9 @@ condition: activity.type == 'ACTIVITY_TYPE_SIGN_TRANSACTION_V2'
 
 ## デバッグの基本動作
 
-- **Workers Logs を有効化**（`wrangler.toml` に `[observability]` / 各 env に
-  `[env.<name>.observability]`、`enabled = true`）。
-- **リアルタイム**: `wrangler tail --env base --format pretty` を起動した状態で
+- **Workers Logs を有効化**（`cloudflare.config.ts` の各 mode に
+  `observability: { enabled: true, headSamplingRate: 1 }`。mode 同士は継承しない）。
+- **リアルタイム**: `cf observability tail --worker toban-discord-bot-base | jq .` を起動した状態で
   Discord コマンドを実行 → `console.*` と未捕捉例外が流れる。`/thx` のような
   defer + followup 経路は、followup 失敗がここでしか見えない。
 - secret は即反映（**再デプロイ不要**）。vars / コード変更は `deploy:base` が必要。
@@ -200,9 +200,9 @@ condition: activity.type == 'ACTIVITY_TYPE_SIGN_TRANSACTION_V2'
 ## セキュリティの注意
 
 - bot の `RPC_URL` / `HATS_GRAPHQL_ENDPOINT` は API キーを含むため **secret**。
-  `[vars]` に書かない（git にも残さない）。
+  var（`cloudflare.config.ts` の `bindings.text()`）に書かない（git にも残さない）。
 - frontend の `VITE_*` キーは**ビルド時にクライアントへ埋め込まれ公開**される。
   The Graph / Alchemy キーは**ドメイン allowlist**で保護する（git の有無に依らず）。
-- 過去に `[vars]` へコミットしてしまったキー（例: 旧 Sepolia Alchemy キー）は
+- 過去に var（旧 `wrangler.toml` の `[vars]`）へコミットしてしまったキー（例: 旧 Sepolia Alchemy キー）は
   git 履歴に残るので**ローテーション**する。
 - 生成した鍵ファイル（verifier / stamper の PEM）は secret 投入後に**ローカル削除**。

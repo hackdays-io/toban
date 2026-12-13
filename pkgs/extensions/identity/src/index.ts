@@ -28,6 +28,10 @@ export {
   DISCORD_VERIFIER_ISSUER,
   DiscordProviderError,
   discordProvider,
+  KUKAN_DEFAULT_VERIFIER_ISSUER,
+  KUKAN_PROVIDER_NAME,
+  KukanProviderError,
+  kukanProvider,
   providers,
 } from "./providers/index.js";
 export type {

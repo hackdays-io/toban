@@ -10,6 +10,16 @@ export type IdentityEnv = {
    */
   DISCORD_BOT_VERIFIER_PUBLIC_KEY?: string;
   /**
+   * PEM SPKI ES256 public key of the ryuiki-opendata `toban-bridge`, which
+   * mints `kukan` verifier_tokens. Required if the `kukan` provider is used.
+   */
+  KUKAN_VERIFIER_PUBLIC_KEY?: string;
+  /**
+   * `iss` the `kukan` verifier_token must carry. Must equal the bridge's
+   * value. Unset → `"kukan-toban-bridge"` (`KUKAN_DEFAULT_VERIFIER_ISSUER`).
+   */
+  KUKAN_VERIFIER_ISSUER?: string;
+  /**
    * Shared secret required on `POST /api/platform-link`. Set in both the
    * identity Worker and the discord-bot Worker (the only legitimate
    * caller). Absence here means the endpoint is closed entirely — we do

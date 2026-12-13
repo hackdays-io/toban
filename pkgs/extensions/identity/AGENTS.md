@@ -44,7 +44,8 @@ src/
   providers/
     types.ts                    # ProviderDefinition / Env contract
     discord.ts                  # ES256 JWT verify against DISCORD_BOT_VERIFIER_PUBLIC_KEY
-    index.ts                    # registry: { discord: discordProvider }
+    kukan.ts                    # ES256 JWT verify against KUKAN_VERIFIER_PUBLIC_KEY (toban-bridge)
+    index.ts                    # registry: { discord, kukan }
   handlers/
     connect.ts                  # POST /api/connect — full verification flow
     lookup.ts                   # GET  /api/lookup?provider=&account_id=
@@ -83,6 +84,8 @@ verifierTokenHash = keccak256(utf8Bytes(verifier_token))
 ```
 
 Issuer JWTs (the `verifier_token`) must be **ES256** with claims `{ iss: "toban-discord-bot", provider: "discord", accountId, exp }`. The verify key is read from `env.DISCORD_BOT_VERIFIER_PUBLIC_KEY` as a PEM SPKI string.
+
+`kukan` verifier_tokens are minted by the ryuiki-opendata `toban-bridge` (yu23ki14/ryuiki-opendata#45) after it checks the user's KUKAN API token against KUKAN; KUKAN itself issues nothing. Claims: `{ iss: env.KUKAN_VERIFIER_ISSUER || "kukan-toban-bridge" (unset or empty → default), provider: "kukan", accountId: <KUKAN user.id>, exp }`, ES256, key `env.KUKAN_VERIFIER_PUBLIC_KEY`. `sub` is not read. `accountId` is KUKAN's immutable `user.id` — never the email or display name (those change, and `/api/lookup/by-wallet` returns `account_id` to callers).
 
 ## `/api/connect` invariants
 

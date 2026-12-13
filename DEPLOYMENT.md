@@ -223,6 +223,8 @@ secret は **Worker 名で入れ先が決まります**（`--worker toban-<pkg>`
 | secret | 値 |
 |---|---|
 | `DISCORD_BOT_VERIFIER_PUBLIC_KEY` | `verifier.pub.pem`（SPKI PEM）。bot の `VERIFIER_PRIVATE_KEY` と対 |
+| `KUKAN_VERIFIER_PUBLIC_KEY` | `kukan` provider を使う env だけ。ryuiki-opendata の toban-bridge が JWT に署名する鍵の公開鍵（SPKI PEM）。未設定なら `kukan` の connect は `verifier_token_invalid` |
+| `KUKAN_VERIFIER_ISSUER` | 任意。toban-bridge の JWT の `iss`。未設定なら `kukan-toban-bridge` |
 | `RPC_URL` | 対象チェーンの RPC URL（Alchemy キーを含む） |
 | `LOOKUP_READ_SECRET` | `openssl rand -hex 32`。**bot と同一値** |
 | `PLATFORM_LINK_WRITE_SECRET` | `openssl rand -hex 32`。**bot と同一値** |
@@ -279,6 +281,8 @@ printf '%s' "$(cut -d: -f1 $K.private)" \
 # 複数行の PEM
 pnpm discord-bot exec cf workers secrets update VERIFIER_PRIVATE_KEY --worker toban-discord-bot-base --type secret_text < verifier.key.pem
 pnpm identity    exec cf workers secrets update DISCORD_BOT_VERIFIER_PUBLIC_KEY --worker toban-identity-base --type secret_text < verifier.pub.pem
+# kukan provider を使う env だけ。公開鍵は ryuiki-opendata の toban-bridge 側から受け取る
+pnpm identity    exec cf workers secrets update KUKAN_VERIFIER_PUBLIC_KEY --worker toban-identity-base --type secret_text < kukan-bridge.pub.pem
 
 # 投入済みの名前を確認（値は見えません）
 pnpm discord-bot exec cf workers secrets list --worker toban-discord-bot-base

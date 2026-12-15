@@ -493,4 +493,39 @@ describe("HatsQuestModule + SplitsCreator integration", () => {
       after.shareHolders.map((a) => a.toLowerCase()),
     ).to.not.include(HatsQuestModule.address.toLowerCase());
   });
+
+  it("a zero-amount transfer into an unminted share does not break preview (#639)", async () => {
+    // The submitter wears the role but never had an initial mint. Anyone can
+    // send 0 of the submitter's share (ERC-1155 allows it even with a zero
+    // balance); this must not put an address into its recipient list, or
+    // SplitsCreator would write one entry past its array (Panic 0x32).
+    const submitterShare = await HatsFractionTokenModule.read.getTokenId([
+      workHatId,
+      submitterAddr,
+    ]);
+    await HatsFractionTokenModule.write.safeTransferFrom(
+      [adminAddr, adminAddr, submitterShare, 0n, "0x"],
+      { account: admin.account },
+    );
+    expect(
+      await HatsFractionTokenModule.read.getTokenRecipients([submitterShare]),
+    ).to.deep.equal([]);
+
+    const result = await SplitsCreator.read.preview([
+      [
+        {
+          hatId: workHatId,
+          wearers: [creatorAddr, submitterAddr],
+          multiplierBottom: 1n,
+          multiplierTop: 1n,
+        },
+      ],
+      weightsInfo,
+    ]);
+    const holders = (result[0] as readonly Address[]).map((a) =>
+      a.toLowerCase(),
+    );
+    expect(holders).to.include(submitterAddr.toLowerCase());
+    expect(holders).to.not.include(adminAddr.toLowerCase());
+  });
 });

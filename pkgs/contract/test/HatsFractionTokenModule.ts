@@ -5,6 +5,7 @@ import {
   PublicClient,
   decodeEventLog,
   encodeAbiParameters,
+  getAddress,
 } from "viem";
 import {
   Create2Deployer,
@@ -426,5 +427,164 @@ describe("HatsFractionTokenModule", () => {
       }
       expect(reverted, "wearer full transfer should revert").to.be.true;
     });
+  });
+});
+
+/**
+ * Regression tests for #639: the shape of a share's recipient list. SplitsCreator
+ * counts a share's holders by the length of `getTokenRecipients` and writes the
+ * wearer once, so the list must be empty, or start with the wearer and hold
+ * every account at most once.
+ */
+describe("HatsFractionTokenModule recipient list (#639)", () => {
+  const TOP_HAT = 1n << 224n;
+  const ROLE = TOP_HAT + (1n << 208n);
+
+  let module: HatsFractionTokenModule;
+  let admin: Address;
+  let wearer: Address;
+  let other: Address;
+  let outsider: Address;
+  let share: bigint;
+
+  beforeEach(async () => {
+    const wallets = await viem.getWalletClients();
+    [admin, wearer, other, outsider] = wallets.map((w) =>
+      getAddress(w.account.address),
+    );
+
+    const hats = await viem.deployContract("HatsAuthorityMock");
+    await hats.write.setAuthority([ROLE, [admin], [wearer, other]]);
+    const { HatsModuleFactory: factory } = await deployHatsModuleFactory(
+      hats.address,
+    );
+    const { Create2Deployer } = await deployCreate2Deployer();
+    const { HatsFractionTokenModule: impl } =
+      await deployHatsFractionTokenModule("0.0.0", Create2Deployer.address);
+    const initData = encodeAbiParameters(
+      [{ type: "string" }, { type: "uint256" }],
+      ["", 10000n],
+    );
+    await factory.write.createHatsModule([
+      impl.address,
+      TOP_HAT,
+      "0x",
+      initData,
+      0n,
+    ]);
+    module = await viem.getContractAt(
+      "HatsFractionTokenModule",
+      (await factory.read.getHatsModuleAddress([
+        impl.address,
+        TOP_HAT,
+        "0x",
+        0n,
+      ])) as Address,
+    );
+    share = await module.read.getTokenId([ROLE, wearer]);
+  });
+
+  const recipients = () => module.read.getTokenRecipients([share]);
+
+  it("[HFT-4][HFT-9] a zero-amount transfer before the initial mint lists no one", async () => {
+    await module.write.safeTransferFrom([outsider, admin, share, 0n, "0x"], {
+      account: outsider,
+    });
+    expect(await recipients()).to.deep.equal([]);
+
+    await module.write.mintInitialSupply([ROLE, wearer, 0n], {
+      account: wearer,
+    });
+    expect(await recipients()).to.deep.equal([wearer]);
+
+    // The wearer is first, so it still cannot send its whole balance.
+    await expect(
+      module.write.safeTransferFrom([wearer, other, share, 10000n, "0x"], {
+        account: wearer,
+      }),
+    ).to.be.rejectedWith("CannotTransferAllTokens");
+  });
+
+  it("a zero-amount transfer to the wearer before the initial mint keeps the default views", async () => {
+    await module.write.safeTransferFrom([admin, wearer, share, 0n, "0x"], {
+      account: admin,
+    });
+    expect(await recipients()).to.deep.equal([]);
+    expect(await module.read.totalSupply([wearer, ROLE])).to.equal(10000n);
+    expect(await module.read.balanceOf([wearer, wearer, ROLE])).to.equal(
+      10000n,
+    );
+  });
+
+  it("[HFT-4] zero-amount transfers after the initial mint list no one", async () => {
+    await module.write.mintInitialSupply([ROLE, wearer, 0n], {
+      account: wearer,
+    });
+    await module.write.safeTransferFrom([wearer, outsider, share, 0n, "0x"], {
+      account: wearer,
+    });
+    await module.write.safeBatchTransferFrom(
+      [wearer, other, [share, share], [0n, 0n], "0x"],
+      { account: wearer },
+    );
+    expect(await recipients()).to.deep.equal([wearer]);
+
+    // A positive amount in the same batch does list the receiver, once.
+    await module.write.safeBatchTransferFrom(
+      [wearer, other, [share, share], [0n, 5n], "0x"],
+      { account: wearer },
+    );
+    expect(await recipients()).to.deep.equal([wearer, other]);
+  });
+
+  it("[HFT-4] an initial mint after the balance reached 0 does not list the wearer twice", async () => {
+    await module.write.mintInitialSupply([ROLE, wearer, 0n], {
+      account: wearer,
+    });
+    await module.write.burn([ROLE, wearer, wearer, 10000n], { account: admin });
+    await module.write.mintInitialSupply([ROLE, wearer, 0n], {
+      account: wearer,
+    });
+    expect(await recipients()).to.deep.equal([wearer]);
+    expect(await module.read.totalSupply([wearer, ROLE])).to.equal(10000n);
+  });
+
+  it("[HFT-9] a contract wearer cannot list another account first from its mint hook", async () => {
+    // The wearer's onERC1155Received sends the whole mint on to `outsider`
+    // while the mint is still running.
+    const receiver = await viem.deployContract("ReentrantShareReceiver", [
+      outsider,
+    ]);
+    const hats = await viem.getContractAt(
+      "HatsAuthorityMock",
+      await module.read.HATS(),
+    );
+    await hats.write.setAuthority([ROLE, [], [receiver.address]]);
+    const receiverShare = await module.read.getTokenId([
+      ROLE,
+      receiver.address,
+    ]);
+
+    await expect(
+      module.write.mintInitialSupply([ROLE, receiver.address, 0n], {
+        account: admin,
+      }),
+    ).to.be.rejectedWith("CannotTransferAllTokens");
+    expect(
+      await module.read.getTokenRecipients([receiverShare]),
+    ).to.deep.equal([]);
+  });
+
+  it("[HFT-6] a batch transfer repeating an id cannot empty the wearer's balance", async () => {
+    await module.write.mintInitialSupply([ROLE, wearer, 0n], {
+      account: wearer,
+    });
+    await expect(
+      module.write.safeBatchTransferFrom(
+        [wearer, other, [share, share], [9999n, 1n], "0x"],
+        { account: wearer },
+      ),
+    ).to.be.rejectedWith("CannotTransferAllTokens");
+    expect(await module.read.balanceOf([wearer, share])).to.equal(10000n);
   });
 });

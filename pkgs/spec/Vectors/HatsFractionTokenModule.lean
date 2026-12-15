@@ -201,7 +201,7 @@ def edgeCases : List (String × World × List Op) := [
   ("default supply 0: initial mint mints nothing and can be repeated", world 0,
     [mintInitialSupply 2 H1 2 0, mintInitialSupply 2 H1 2 0, mint 1 H1 2 5]),
   ("default supply 1,000,000", world 1000000, [mintInitialSupply 2 H1 2 0]),
-  ("another wearer of the role sees the default as their balance", world,
+  ("another wearer of the role gets their actual balance, not the default (#641)", world,
     [mintInitialSupply 2 H1 2 0, safeTransferFrom 2 2 4 (H1, 2) 10]),
   -- uint256 overflow (Panic 0x11)
   ("largest initial mint that fits", world, [mintInitialSupply 2 H1 2 (2 ^ 256 - 1)]),

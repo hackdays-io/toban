@@ -129,9 +129,10 @@ def State.isFirst (s : State) (sh : Share) (a : Addr) : Bool := (s.recipients sh
 
 /-! ## Views -/
 
-/-- `balanceOf(account, wearer, hatId)` -/
+/-- `balanceOf(account, wearer, hatId)`: `DEFAULT_TOKEN_SUPPLY` stands in only for
+the wearer's own share before its initial mint (#641). -/
 def balanceOf (w : World) (s : State) (account wearer : Addr) (hat : Hat) : Nat :=
-  if w.wears account hat ∧ account ∉ s.recipients (hat, wearer) then w.default
+  if account = wearer ∧ w.wears account hat ∧ account ∉ s.recipients (hat, wearer) then w.default
   else s.bal (hat, wearer) account
 
 /-- `totalSupply(wearer, hatId)` -/

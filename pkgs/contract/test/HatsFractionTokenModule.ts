@@ -426,5 +426,45 @@ describe("HatsFractionTokenModule", () => {
       }
       expect(reverted, "wearer full transfer should revert").to.be.true;
     });
+
+    // #641: a co-wearer of the same role holds none of the wearer's share, so
+    // the 3-arg balanceOf must not fall back to DEFAULT_TOKEN_SUPPLY for them.
+    it("[HFT-10] co-wearer's balanceOf of another wearer's share is their actual balance", async () => {
+      // hat2 is worn by address2 and address3; nothing minted for it yet.
+      expect(
+        await HatsFractionTokenModule.read.balanceOf([
+          address2Validated,
+          address2Validated,
+          hatId2,
+        ]),
+      ).to.equal(10000n);
+      expect(
+        await HatsFractionTokenModule.read.balanceOf([
+          address2Validated,
+          address3Validated,
+          hatId2,
+        ]),
+      ).to.equal(0n);
+
+      await HatsFractionTokenModule.write.mintInitialSupply(
+        [hatId2, address3Validated, 0n],
+        { account: address1Validated },
+      );
+
+      expect(
+        await HatsFractionTokenModule.read.balanceOf([
+          address2Validated,
+          address3Validated,
+          hatId2,
+        ]),
+      ).to.equal(0n);
+      expect(
+        await HatsFractionTokenModule.read.balanceOf([
+          address3Validated,
+          address3Validated,
+          hatId2,
+        ]),
+      ).to.equal(10000n);
+    });
   });
 });

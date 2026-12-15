@@ -352,13 +352,16 @@ contract HatsFractionTokenModule is
 
     /**
      * @notice Returns the balance of tokens for a specific hat and wearer
-     * @dev Returns the total token supply if the account has the hat role but is not a recipient
+     * @dev Returns DEFAULT_TOKEN_SUPPLY for the wearer's own share before its initial mint
      * @param _account The address of the account to check balance for
      * @param _wearer The address of the hat wearer
      * @param _hatId The ID of the hat
      * @return The balance of tokens for this account, wearer, and hat combination
      *
-     * If the account has the hat role but is not a recipient, returns TOKEN_SUPPLY.
+     * If the account is the wearer itself, wears the hat and is not yet a recipient
+     * (initial supply not minted), returns DEFAULT_TOKEN_SUPPLY. Any other account
+     * (including another wearer of the same hat) gets its actual ERC1155 balance:
+     * it holds none of this wearer's share unless it received some (#641).
      */
     function balanceOf(
         address _account,
@@ -368,6 +371,7 @@ contract HatsFractionTokenModule is
         uint256 tokenId = getTokenId(_hatId, _wearer);
 
         if (
+            _account == _wearer &&
             HATS().isWearerOfHat(_account, _hatId) &&
             !_containsRecipient(tokenId, _account)
         ) {

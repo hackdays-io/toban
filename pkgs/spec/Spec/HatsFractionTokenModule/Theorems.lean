@@ -708,6 +708,21 @@ theorem hft7_views (w : World) (ops : List Op) (hat : Hat) (wearer : Addr) :
   · simp [totalSupply, hw]
   · simp [balanceOf, hw, hwr]
 
+-- HFT-10: balanceOf(account, wearer, hat) of an account other than the wearer is that account's actual balance of the share, so it is 0 unless the account is in the share's recipient list; DEFAULT_TOKEN_SUPPLY stands in only for the wearer's own balance.
+theorem hft10_others_get_actual_balance (w : World) (ops : List Op) (hat : Hat)
+    (account wearer : Addr) (hne : account ≠ wearer) :
+    let s := execU w State.init ops
+    balanceOf w s account wearer hat = s.bal (hat, wearer) account ∧
+      (account ∉ s.recipients (hat, wearer) → balanceOf w s account wearer hat = 0) := by
+  intro s
+  have hb : balanceOf w s account wearer hat = s.bal (hat, wearer) account := by
+    simp [balanceOf, hne]
+  refine ⟨hb, fun hn => ?_⟩
+  rw [hb]
+  rcases Nat.eq_zero_or_pos (s.bal (hat, wearer) account) with h | h
+  · exact h
+  · exact absurd (hft2_holders_are_listed w ops (hat, wearer) account h) hn
+
 -- HFT-8: whenever a transaction succeeds, it leaves exactly the state the unbounded computation does, and whenever it reverts for a reason other than arithmetic overflow (Panic 0x11), the unbounded computation reverts for the same reason.
 theorem hft8_uint256_matches_unbounded (w : World) (s : State) (op : Op) :
     (∀ s', stepU w s op = .ok s' → step natAdd w s op = .ok s') ∧
